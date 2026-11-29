@@ -70,12 +70,13 @@ Other entry points, also under **Tools > Wirenook > Locomotion**:
 
 ## Also in the package
 
-Three more drop-in prefabs. Each is independent of the gaits and of the
+Four more drop-in prefabs. Each is independent of the gaits and of the
 others.
 
 | Prefab | What it does | Synced bits | Rank cost |
 | --- | --- | --- | --- |
 | `Wirenook Flight` | A cloud under the feet to stand on in mid-air (see `Editor/FlightBuild.cs`). PC only. | 1 | 1 collider, 1 constraint |
+| `Wirenook Dash` | Bursts of speed: a jump while moving, or a held menu button, carries you along at up to six times running speed (see [Dash](#dash)). PC only. | 0 | 1 collider, 1 constraint |
 | `Wirenook Stepladder` | A ladder that comes out under your feet when you have lifted yourself off the floor by moving your play space. | 2 | 11 constraints, 9 bones |
 | `Wirenook Nap` | While you are away (VRChat's AFK, or the "AFK" switch it adds to the menu) the avatar stands asleep, nodding off, with Zs rising from its head, instead of VRChat's kneel. | 1 | 3 bones on PC; nothing on Android and iOS |
 
@@ -560,6 +561,87 @@ confirm: that a collider on your own avatar holds up your own player
 capsule (the basis of every collider-flight prefab), and that jumping off
 such a collider works as it does off world geometry. The collider is on
 the Default layer. The thresholds above are first guesses.
+
+## Dash
+
+`Prefabs/Wirenook Dash.prefab` adds bursts of speed, for staff who have to
+cross a world quickly while running a scene. VRChat gives an avatar no way
+to change how fast its wearer walks, so this uses the same trick as
+flight: a solid collider on your own avatar pushes your own player
+capsule. It costs no synced bits, one constraint and one physics collider,
+and with flight beside it the avatar ranks Medium on PC. It is left out of
+Android and iOS builds, where VRChat disables avatar colliders.
+
+A **Dash** folder in the menu holds three controls, all off or at rest
+whenever the avatar is put on:
+
+| Control | What it does |
+| --- | --- |
+| Dash on jump | While on, a jump while moving dashes the way you are moving. The next dash needs the ground first. |
+| Hold to dash | Dashes again and again while held: the way you are moving, or straight ahead from a standstill. Letting go stops at once. Works whether or not Dash on jump is on. |
+| Dash speed | A dial for how fast a dash carries you, from 6 m/s to 24 m/s (VRChat runs at 4). Starts at 10.5 and is remembered. |
+
+Crouching, sitting in a station, or switching Dash on jump off while not
+holding the button ends a dash at once.
+
+How it works: a dash is a tall, upright capsule collider (0.5 m radius)
+that appears just behind you, held still in the world where and which way
+you were when the dash began, and sweeps forward along the direction you
+were moving for 0.4 s at the chosen speed. Your capsule is pushed out in
+front of it. The speed comes from the animation clock, not the frame rate;
+if you are already moving faster than the wall, it never touches you. The
+direction is copied from `VelocityX` and `VelocityZ` by a parameter driver
+when a dash starts and the wall's frame is frozen at the same moment (a
+VRChat Parent Constraint's Freeze To World), so turning during a dash
+cannot swing the wall into you from the side. To steer while holding the
+button, push the stick the new way: each new dash starts along the way you
+are actually moving.
+
+Every dash ends by itself, so nothing can keep pushing you on its own: a
+push counts as moving, which is why the only ways to start one are a jump
+(you must land again before the next) or the held button. Only your own
+copy of the avatar ever turns the collider on. On everyone else's client
+it rests switched off, and your client has no other player's capsule to
+push, so the dash cannot move anyone else. It can shove a loose pickup
+that is in the wall's path.
+
+Rebuild it with `Tools > Wirenook > Locomotion > Rebuild Dash`
+(`Wirenook.Locomotion.Editor.DashBuild.Rebuild`). `Check Dash`
+(`DashCheck.Run`) plays the animator frame by frame in the editor and
+checks: someone else's copy is never solid; a running jump dashes once at
+the dial's speed, straight, and not again until landing; falling off a
+ledge and a standing jump do not dash; crouching and switching off end a
+dash within two frames; sitting stops everything; holding keeps dashing
+and letting go stops within two frames; the dial at its top gives 24 m/s.
+
+**This rests on a bug.** VRChat has said that avatar colliders moving
+their wearer is unintended and will be fixed eventually, with flight and
+other locomotion offered to world authors in its place
+([Build 772: fix flying colliders](https://feedback.vrchat.com/bug-reports/p/build-772-fix-flying-colliders)).
+When it is fixed the dash will simply stop doing anything; nothing else
+breaks. It is the same mechanism the widely used jump-dash prefabs rely
+on (KirianVR's free Dash System, after DangerKitty and Shr00m; GoGo Fly's
+dash), which dash the way you are moving when you jump.
+
+Not yet run in the VRChat client. To check there, with a friend watching:
+
+1. Switch Dash on jump on, run and jump: you are carried a few metres
+   further than a jump alone, straight ahead. Standing still and jumping,
+   nothing happens. Walking off a ledge, nothing happens.
+2. Turn the dial to each end and dash: slow is about half again a jump's
+   reach, fast about four times.
+3. Hold "Hold to dash" standing still: you go straight ahead and stop the
+   moment you let go. Hold it while strafing: you go sideways.
+4. Crouch in the middle of a dash: it stops. Sit in a chair and press the
+   button: nothing.
+5. Dash into a wall at the fastest setting: you stop at the wall and do not
+   pass through it. (If you do pass through, lower `FastestSpeed`.)
+6. Ask the friend: they see you move quickly and are not pushed when you
+   dash into them or past them. A pickup in your path may be knocked over.
+7. Desktop and VR both, and once at a low frame rate (a busy instance):
+   the speed should feel the same.
+8. With Flight on, jump while moving: you dash and still land on the
+   cloud.
 
 ## Stepladder and nap: what was checked
 
