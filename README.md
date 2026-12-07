@@ -77,7 +77,7 @@ others.
 | --- | --- | --- | --- |
 | `Wirenook Flight` | A cloud under the feet to stand on in mid-air (see `Editor/FlightBuild.cs`). PC only. | 1 | 1 collider, 1 constraint |
 | `Wirenook Dash` | Bursts of speed: a jump while moving, or a held menu button, carries you along at up to six times running speed (see [Dash](#dash)). PC only. | 0 | 1 collider, 1 constraint |
-| `Wirenook Stepladder` | A ladder that comes out under your feet when you have lifted yourself off the floor by moving your play space. | 2 | 11 constraints, 9 bones |
+| `Wirenook Stepladder` | A ladder that comes out under your feet when you have lifted yourself off the floor by moving your play space: under the lower foot, or under the hips of someone sitting with trackers on. | 4 | 12 constraints, 9 bones |
 | `Wirenook Nap` | While you are away (VRChat's AFK, or the "AFK" switch it adds to the menu) the avatar stands asleep, nodding off, with Zs rising from its head, instead of VRChat's kneel. | 1 | 3 bones on PC; nothing on Android and iOS |
 
 ### Stepladder
@@ -104,9 +104,39 @@ heights keeps it from flickering at the edge, and deciding in one place
 keeps every viewer in agreement. The menu's "Stepladder" switch (on by
 default) is permission for it to come out by itself.
 
-It also serves for sitting on the floor in the air: the reading is the
-midpoint of the two ankles less an ankle's height, which is the lowest part
-of a figure that is standing, or sitting with its legs down.
+**Under the lower foot.** The platform stands midway between the ankles,
+at the height of the lower one less an ankle's height. A constraint cannot
+take the lower of two heights (the average of the two is what it used to
+stand at, which left it in the air under the foot that was down and
+looked as if it followed the one that was up), so the wearer's client
+reads each ankle's height with a contact, subtracts one from the other in
+a blend tree, and says which is lower in a synced bit; everyone's copy
+moves the weight of a height-only constraint from one ankle to the other
+over 0.15 s. A foot has to be 3 cm lower than the other to take the
+platform, so it does not shuffle under someone standing level.
+
+**Under the hips of someone sitting.** With trackers on the hips and feet
+(`TrackingType` 6), someone who sits down, on a chair or on the floor, has
+the platform under their hips, 10 cm below the hip bone, where a seat
+would be, and their feet hang where they like. A second synced bit says
+so, and everyone's copy moves the platform between the two places over
+0.3 s. Sitting is told from the thighs alone, by a measure that does not
+depend on how long the avatar's legs are: each thigh carries a point 15 cm
+down and 15 cm forward of the hip joint as the leg hangs, which is level
+with the joint exactly when the thigh is halfway between hanging and
+level. Four contacts read the two points and the two joints, a blend tree
+adds the differences, and above halfway (by about six degrees a leg, held
+for 0.3 s so a high step does not count) is sitting. One knee lifted high
+with the other leg straight comes to nought and changes nothing. Without
+leg trackers the legs are VRChat's guess from the height of the head, and
+the platform stays under the feet.
+
+Whether the ladder is out goes by the feet either way: sitting down on a
+real chair with your feet on the real floor does not bring it out.
+
+All of the reading is done with local-only contacts on the wearer's
+client, which cost no rank. A contact reaches 3 m, so above about 2 m off
+the floor the thighs go unread and the platform stays as it was.
 
 The model is skinned and joins the avatar's mesh, so it costs no mesh or
 material slot. The price is that a merged mesh is culled by the avatar's
@@ -648,7 +678,21 @@ Not yet run in the VRChat client. To check there, with a friend watching:
 Rebuild them with `Tools > Wirenook > Locomotion > Rebuild Stepladder` and
 `Rebuild Nap`.
 
-Neither has been run in the VRChat client. Checked in the editor: both
+`Tools > Wirenook > Locomotion > Check Stepladder` plays the ladder's
+animator as the wearer's client and as a viewer's, with the contacts'
+readings given and the parameter drivers carried out: the sums (an ankle
+12 cm above the other reads 0.120 m; thighs hanging -0.300, level 0.300),
+the platform at the lower ankle for both and unmoved by feet within 3 cm
+of level, under the hips for both when sitting with trackers on and not
+without them, not for one knee and not for a sixth of a second, and a
+copy on someone else's client deciding nothing. On built avatars (`cass-adv`
+and the robot) the thigh points were measured 15 cm down and 15 cm
+forward of the hip joints in the avatar's own axes, and the seat 10 cm
+straight below the hip bone, whatever way the rig's bones are turned.
+
+The ladder has been worn in the client (it comes out, and follows the
+feet); the lower foot and the sitting have not. The nap has not been run
+in the client. Checked in the editor: both
 build onto an avatar through Modular Avatar and Avatar Optimizer with every
 curve arriving at an object that exists; the nap lands in the Action layer
 after VRChat's default layers with its weight control pointing at its own
@@ -656,6 +700,12 @@ pose layer; the nap pose was looked at on an avatar from three cameras at
 four moments of its loop; `NapCycle` has three headless tests.
 
 Not checked, because only a client can:
+
+- That the six new contacts read as the old one does, that the sums made
+  of them come out as in the editor, and how the 0.15 s and 0.3 s moves
+  look with a viewer's copy of the feet a little behind the wearer's.
+- Where sitting begins in practice. Halfway between hanging and level is
+  a first guess; `SitAbove` and `StandBelow` in `StepladderBuild` move it.
 
 - That the ground contact's reading is the soles' height in metres. If it
   is scaled otherwise the ladder comes out at the wrong height or not at
