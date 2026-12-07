@@ -29,7 +29,8 @@ namespace Wirenook.Locomotion.Editor
         public const string Prefab = Package + "/Prefabs/Wirenook Flight.prefab";
         private const string Controller = Package + "/Generated/flight-fx.controller";
 
-        private const string Enabled = "WN/Flight";
+        /// <summary>Synced: flight is switched on. The locomotion controllers read it too, to fly.</summary>
+        public const string Enabled = "WN/Flight";
 
         /// <summary>Upward speed, in m/s, that counts as jumping rather than drifting.</summary>
         private const float RiseSpeed = 0.6f;

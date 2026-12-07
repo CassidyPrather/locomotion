@@ -33,6 +33,16 @@ namespace Wirenook.Locomotion.Editor
         public const string VRMode = "VRMode";
         public const string TrackingType = "TrackingType";
 
+        /// <summary>
+        /// The switch of the package's flight (<see cref="FlightBuild"/>): a
+        /// synced expression parameter, so every playable layer has it. On
+        /// an avatar without flight nothing ever sets it.
+        /// </summary>
+        public const string Flight = FlightBuild.Enabled;
+
+        /// <summary>VelocityY, in m/s, at which a flier is wholly rising or sinking, and inside which it is neither.</summary>
+        private const float FlightClimb = 2.5f, FlightLevel = 0.4f;
+
         // Parameters the controllers compute for themselves. They are not in
         // any expression parameter list, so they are neither synced nor
         // shared between playable layers; each controller that needs one
@@ -97,6 +107,8 @@ namespace Wirenook.Locomotion.Editor
                 .Float(Cadence, 1f);
             // The same goes for the style: an integer in the menu, a float here.
             if (bakes.Count > 1) builder.Float(Style);
+            bool flies = bakes.All(bake => bake.Desktop.Flight != null && bake.Tracked.Flight != null);
+            if (flies) builder.Bool(Flight);
             var trees = new Trees(builder);
 
             // One motion for a state: per style, the desktop clips or the
@@ -130,12 +142,72 @@ namespace Wirenook.Locomotion.Editor
                 Plunging = Choose("Plunging", (set, label) => Store(builder, set.Plunging)),
                 SoftLanding = Choose("Landing", (set, label) => Store(builder, set.SoftLanding)),
                 HardLanding = Choose("Hard landing", (set, label) => Store(builder, set.HardLanding)),
+                Flying = flies ? Choose("Flying", (set, label) => FlightTree(builder, trees, set.Flight, label, bakes[0].Blend)) : null,
             };
 
             BuildLocomotionLayer(builder, motions);
             // Every style is baked at the same velocities, so one cadence serves them all.
             // Without the layer the parameter stays at the 1 it is declared with.
             if (bakes[0].ScaleCadence) builder.Layer("Cadence").State("Cadence", CadenceTree(builder, trees, bakes[0].Desktop));
+            builder.Save();
+            return builder.Controller;
+        }
+
+        private const string DefaultController =
+            "Packages/com.vrchat.avatars/Samples/AV3 Demo Assets/Animation/Controllers/vrc_AvatarV3LocomotionLayer.controller";
+
+        /// <summary>
+        /// A Base controller for an avatar that keeps VRChat's own
+        /// locomotion and flies: the default state machine playing the
+        /// default's own motions (the very assets the SDK's default
+        /// controller plays, taken from it state by state), with the one
+        /// state added that flying is.
+        /// </summary>
+        public static AnimatorController BuildDefaultWithFlight(FlightClips desktop, FlightClips tracked, string path)
+        {
+            var sdk = AssetDatabase.LoadAssetAtPath<AnimatorController>(DefaultController);
+            if (sdk == null)
+            {
+                throw new InvalidOperationException(
+                    "The VRChat Avatars SDK's default locomotion controller " + DefaultController + " is missing; reinstall com.vrchat.avatars.");
+            }
+
+            var theirs = new Dictionary<string, Motion>();
+            void Collect(AnimatorStateMachine machine)
+            {
+                foreach (var state in machine.states) theirs[state.state.name] = state.state.motion;
+                foreach (var child in machine.stateMachines) Collect(child.stateMachine);
+            }
+
+            Collect(sdk.layers[0].stateMachine);
+            Motion Theirs(string state)
+            {
+                if (theirs.TryGetValue(state, out var motion) && motion != null) return motion;
+                throw new InvalidOperationException(
+                    "The SDK's default locomotion controller has no motion in a state called '" + state +
+                    "'; it has changed, and this has to be changed to match.");
+            }
+
+            var builder = ControllerBuilder.Rebuild(path);
+            builder.Float(VelocityX).Float(VelocityY).Float(VelocityZ).Float(Upright, 1f)
+                .Bool(Grounded, true).Bool(Seated).Bool(Afk).Float(VRMode).Float(Cadence, 1f).Bool(Flight);
+            var trees = new Trees(builder);
+            var blend = BlendTreeType.FreeformDirectional2D;
+            BuildLocomotionLayer(builder, new LocomotionMotions
+            {
+                Standing = Theirs("Standing"),
+                Crouching = Theirs("Crouching"),
+                Prone = Theirs("Prone"),
+                Still = Theirs("RestoreTracking"),
+                Rising = Theirs("SmallHop"),
+                Falling = Theirs("Short Fall"),
+                Plunging = Theirs("LongFall"),
+                SoftLanding = Theirs("QuickLand"),
+                HardLanding = Theirs("HardLand"),
+                Flying = trees.Between("Flying", VRMode,
+                    0f, FlightTree(builder, trees, desktop, "Flying (desktop)", blend),
+                    1f, FlightTree(builder, trees, tracked, "Flying (tracked)", blend)),
+            });
             builder.Save();
             return builder.Controller;
         }
@@ -152,6 +224,9 @@ namespace Wirenook.Locomotion.Editor
             public Motion Plunging;
             public Motion SoftLanding;
             public Motion HardLanding;
+
+            /// <summary>Null for a set that does not fly.</summary>
+            public Motion Flying;
         }
 
         public static AnimatorController BuildAdditive(LocomotionBake bake, string path)
@@ -265,6 +340,20 @@ namespace Wirenook.Locomotion.Editor
         }
 
         /// <summary>
+        /// What a flier plays: over its velocity across the ground, a
+        /// shape for hanging in place and one for each way of travelling;
+        /// and over its velocity up and down, those in the middle with
+        /// rising above them and sinking below.
+        /// </summary>
+        private static BlendTree FlightTree(ControllerBuilder builder, Trees trees, FlightClips flight, string name, BlendTreeType blend)
+        {
+            var level = GaitTree(builder, trees, flight.Hover, flight.Moving, name + " level", blend);
+            return builder.Tree(name, VelocityY,
+                (-FlightClimb, Store(builder, flight.Sinking)), (-FlightLevel, level),
+                (FlightLevel, level), (FlightClimb, Store(builder, flight.Rising)));
+        }
+
+        /// <summary>
         /// A playback-speed multiplier: 1 inside the fastest baked speeds,
         /// rising in proportion to speed beyond them. A blend tree cannot
         /// extrapolate, so without this a world that moves players faster
@@ -337,6 +426,21 @@ namespace Wirenook.Locomotion.Editor
             Track(hardLand, Tracking.Animation, Tracking.NoChange, Tracking.Animation);
             Track(restoreTracking, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
             Track(restoreToHop, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
+
+            // Flying is one state, whatever the wearer is doing in it: with
+            // flight on they stand on something of their own, which goes up
+            // with a jump and gives way under a crouch, and none of that is
+            // a hop, a fall or a landing. Its ways in come before every
+            // other way out of a state, so they are the ones taken; and it
+            // gives tracking back, for the ones that come from a fall.
+            if (motions.Flying != null)
+            {
+                var flying = layer.State("Flying", motions.Flying);
+                Track(flying, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
+                foreach (var from in new[] { standing, crouching, prone, smallHop, shortFall, restoreToHop })
+                    from.To(flying).Fade(0.3f).IfTrue(Flight).IfFalse(Seated).IfFalse(Afk);
+                flying.To(standing).Fade(0.3f).IfFalse(Flight).Or().IfTrue(Seated).Or().IfTrue(Afk);
+            }
 
             standing.To(crouching).Fade(0.5f).Less(Upright, 0.68f);
             crouching.To(standing).Fade(0.2f).Greater(Upright, 0.7f);

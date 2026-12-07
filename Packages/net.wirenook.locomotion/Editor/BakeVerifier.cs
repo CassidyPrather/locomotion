@@ -52,6 +52,18 @@ namespace Wirenook.Locomotion.Editor
             return result;
         }
 
+        /// <summary>The same check for flying alone, where that is all that was baked.</summary>
+        public static Result VerifyFlight(FlightClips desktop, FlightClips tracked, BodyProportions body, GameObject rigSource)
+        {
+            var result = new Result();
+            using var rig = new HumanoidRig(rigSource);
+            foreach (var clip in desktop.All.Concat(tracked.All)) VerifyClip(clip, body, rig, result, false);
+            result.Report.Insert(0,
+                (result.Passed ? "PASS" : "FAIL") + ": worst ankle error " + Millimetres(result.WorstAnkleError) +
+                " (limit " + Millimetres(AnkleTolerance) + ")\n");
+            return result;
+        }
+
         private static void VerifyClip(BakedClip baked, BodyProportions body, HumanoidRig rig, Result result, bool onTheGround)
         {
             var clip = new AnimationClip { name = baked.Name, hideFlags = HideFlags.HideAndDontSave };

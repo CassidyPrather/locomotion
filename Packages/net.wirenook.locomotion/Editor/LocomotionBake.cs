@@ -29,6 +29,17 @@ namespace Wirenook.Locomotion.Editor
         public IEnumerable<BakedClip> All => new[] { Neutral, Forward, Back, Left, Right, BankLeft, BankRight };
     }
 
+    /// <summary>What a body plays while it flies: hanging in place, travelling, and changing height.</summary>
+    internal sealed class FlightClips
+    {
+        public BakedClip Hover;
+        public readonly List<MovingClip> Moving = new List<MovingClip>();
+        public BakedClip Rising;
+        public BakedClip Sinking;
+
+        public IEnumerable<BakedClip> All => new[] { Hover }.Concat(Moving.Select(moving => moving.Clip)).Concat(new[] { Rising, Sinking });
+    }
+
     /// <summary>Everything one audience (desktop, or a tracked upper body) plays.</summary>
     internal sealed class ClipSet
     {
@@ -52,13 +63,17 @@ namespace Wirenook.Locomotion.Editor
 
         public LeanClips Lean;
 
+        /// <summary>Flying. Null for a set that does not: flight then plays what the ground does.</summary>
+        public FlightClips Flight;
+
         /// <summary>Every clip that stands or walks on the ground, upright or crouched.</summary>
         public IEnumerable<BakedClip> OnTheGround =>
             new[] { Idle }.Concat(Moving.Select(moving => moving.Clip))
                 .Concat(new[] { CrouchIdle }).Concat(Crouching.Select(moving => moving.Clip))
                 .Concat(new[] { SoftLanding, HardLanding });
 
-        public IEnumerable<BakedClip> InTheAir => new[] { Rising, Falling, Plunging };
+        public IEnumerable<BakedClip> InTheAir =>
+            new[] { Rising, Falling, Plunging }.Concat(Flight != null ? Flight.All : Enumerable.Empty<BakedClip>());
     }
 
     /// <summary>The whole bake of one style for one rig.</summary>
@@ -121,6 +136,23 @@ namespace Wirenook.Locomotion.Editor
         // The crouched tree, at the velocities VRChat's own crouching tree
         // has its clips: 1.25 m/s every way and a faster one straight ahead,
         // plus a creep so that a slow start is not a blend with standing still.
+        // Flying, there are no gaits to mix badly and no strafe limit that
+        // means anything: a held shape at VRChat's walk and run each way,
+        // the diagonals a keyboard holds, and one faster ahead.
+        public static readonly (string name, float right, float forward)[] FlightSamples =
+        {
+            ("fly forward slow", 0f, 2f),
+            ("fly forward", 0f, 4f),
+            ("fly forward fast", 0f, 7f),
+            ("fly backward slow", 0f, -2f),
+            ("fly backward", 0f, -4f),
+            ("fly right slow", 2f, 0f),
+            ("fly right", 4f, 0f),
+            ("fly forward right slow", 2f, 2f),
+            ("fly forward right", 2f, 4f),
+            ("fly backward right", 2f, -2f),
+        };
+
         public static readonly (string name, float right, float forward)[] CrouchSamples =
         {
             ("crouch creep forward", 0f, 0.6f),
@@ -228,6 +260,8 @@ namespace Wirenook.Locomotion.Editor
                 var cycle = new GaitCycle(style, body, GaitRequest.FromVelocity(right, forward), crouched: true);
                 set.Crouching.Add(new MovingClip { Clip = Loop(name, cycle), Velocity = new Vector2(right, forward) });
             }
+
+            set.Flight = FlightLocomotion.Bake(prefix, style, leanShare, rig, body);
 
             float lean = style.MaxLean * Rot.Deg * leanShare;
             float bank = style.TurnBank * Rot.Deg * leanShare;

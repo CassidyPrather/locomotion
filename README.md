@@ -75,7 +75,7 @@ others.
 
 | Prefab | What it does | Synced bits | Rank cost |
 | --- | --- | --- | --- |
-| `Wirenook Flight` | A cloud under the feet to stand on in mid-air (see `Editor/FlightBuild.cs`). PC only. | 1 | 1 collider, 1 constraint |
+| `Wirenook Flight` | A cloud under the feet to stand on in mid-air (see `Editor/FlightBuild.cs`), and, in every Base controller this package writes, a body that flies while it is on (see [Flying](#flying)). PC only. | 1 | 1 collider, 1 constraint |
 | `Wirenook Dash` | Bursts of speed: a jump while moving, or a held menu button, carries you along at up to six times running speed (see [Dash](#dash)). PC only. | 0 | 1 collider, 1 constraint |
 | `Wirenook Stepladder` | A ladder that comes out under your feet when you have lifted yourself off the floor by moving your play space: under the lower foot, or under the hips of someone sitting with trackers on. | 4 | 12 constraints, 9 bones |
 | `Wirenook Nap` | While you are away (VRChat's AFK, or the "AFK" switch it adds to the menu) the avatar stands asleep, nodding off, with Zs rising from its head, instead of VRChat's kneel. | 1 | 3 bones on PC; nothing on Android and iOS |
@@ -581,6 +581,69 @@ has five states, Off, Hover, Rise, Sink and a non-solid Hover for everyone
 else's copy of your avatar, switched by `VelocityY` (rising faster than
 0.6 m/s), `Upright` (below 0.55 sinks, above 0.68 catches) and `IsLocal`.
 Only the wearer's own copy has a solid collider.
+
+### Flying
+
+With the switch on, the body flies instead of walking about on its cloud.
+The Base controller has one state for it, `Flying`, entered from standing,
+crouching, prone, the hop and the short fall as soon as `WN/Flight` is set
+(it is a synced expression parameter, so every playable layer has it, and
+on an avatar without the flight prefab nothing ever sets it), and left by
+switching flight off, sitting down or going away. A jump is a step up and
+a crouch lets go of the platform, so neither is a hop, a fall or a landing
+while flying: the state stays, and hands tracking back for the ways in
+that come from a fall.
+
+What it plays is a tree of held shapes (`Runtime/Core/FlightCycle.cs`),
+each drifting slowly so that it is not a statue carried about:
+
+- **Level**, over the velocity across the ground: hanging in place,
+  upright, one knee a little lifted and both feet pointed; and ten ways of
+  travelling, each the whole figure tipped about the middle of the trunk
+  toward where it is going (36° ahead at VRChat's run and up to 52°
+  beyond it, 16° back backing away, banked 20° sideways), the legs
+  trailing behind the hips, the head holding back three quarters of the
+  tip so the gaze stays ahead, arms swept back going ahead and held out
+  backing away. Leftward travel is the rightward shapes mirrored.
+- **Rising** and **sinking**, over `VelocityY`: beyond 2.5 m/s up, drawn
+  out long with one knee ahead and the toes pointed; beyond 2.5 m/s down,
+  knees bent, feet apart, arms out. Inside 0.4 m/s it is level, and
+  between it blends.
+
+The knees never come up far: the shapes were tried on an avatar in a long
+skirt, whose lifted thigh came through the cloth at anything like a
+superhero's knee.
+
+A body whose head and hands are tracked takes 35 % of the tip in its hips
+and legs and keeps its own chest, head and arms, as it does of the lean on
+the ground. With hips and feet tracked the legs are the wearer's own
+unless the avatar forces locomotion animations.
+
+Every bake has it. The package's own walk (`LocomotionBake`) bakes these
+shapes for the avatar's rig in its style. `CustomLocomotion` takes shapes
+of the caller's own (`CustomMotions.FlightHover`, `Flying`, `FlightRising`,
+`FlightSinking`; left null, flight plays what the ground does): the
+wirenook bot flies as it slides, rigid and tipped, at every speed from
+hanging in place. And for an avatar that otherwise moves as VRChat moves
+it, `FlightLocomotion.Build` writes a Base controller that is VRChat's
+default one, state for state and playing the default's own motions (the
+very assets the SDK's default controller refers to, taken from it by state
+name at build time, so an SDK that renames one fails loudly), with
+`Flying` added and its shapes baked on that avatar's rig. The meta figure
+of cass-avatar uses that.
+
+Checked in the editor: `FlightCycle` has five headless tests (off the
+ground with legs that reach, at every sample, moment and style; tips the
+way it goes and further the faster; legs trail and the gaze stays ahead;
+rising and sinking differ; a tracked body keeps its chest and arms). The
+baked clips are sampled back onto the rig like every other clip, and the
+controller check plays the state: on with the switch, kept through a jump
+and a crouch, ended by sitting and taken back on standing, taken over
+from a fall, ankles 8.5 cm up and the head 21.6 cm ahead at 4 m/s on the
+default rig. The shapes were looked at on cass, the robot and the meta
+figure from the side and the front quarter. Not run in the client: how it
+sits with tracked head and hands, and how the 0.3 s fades in and out look
+when the cloud appears.
 
 Rebuild it with `Tools > Wirenook > Locomotion > Rebuild Flight`
 (`Wirenook.Locomotion.Editor.FlightBuild.Rebuild`). The cloud model comes

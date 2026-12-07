@@ -67,6 +67,17 @@ namespace Wirenook.Locomotion.Editor
         /// <see cref="Idle"/> at phase 0. Only a desktop player's is used. May be null.
         /// </summary>
         public IPoseCycle Fidget;
+
+        /// <summary>
+        /// Flying, with the package's flight switched on: hanging in place,
+        /// travelling at each velocity (leftward is mirrored, as on the
+        /// ground), going up and coming down. All loops. Leave
+        /// <see cref="FlightHover"/> null and flight plays what the ground does.
+        /// </summary>
+        public IPoseCycle FlightHover;
+        public readonly List<CustomGait> Flying = new List<CustomGait>();
+        public IPoseCycle FlightRising;
+        public IPoseCycle FlightSinking;
     }
 
     public sealed class CustomLocomotionOptions
@@ -261,6 +272,20 @@ namespace Wirenook.Locomotion.Editor
             foreach (var gait in motions.Crouching)
             {
                 set.Crouching.Add(new MovingClip { Clip = Loop(gait.Name, gait.Cycle), Velocity = new Vector2(gait.Right, gait.Forward) });
+            }
+
+            if (motions.FlightHover != null)
+            {
+                set.Flight = new FlightClips
+                {
+                    Hover = Loop("fly hover", motions.FlightHover),
+                    Rising = Loop("fly rising", motions.FlightRising),
+                    Sinking = Loop("fly sinking", motions.FlightSinking),
+                };
+                foreach (var gait in motions.Flying)
+                {
+                    set.Flight.Moving.Add(new MovingClip { Clip = Loop(gait.Name, gait.Cycle), Velocity = new Vector2(gait.Right, gait.Forward) });
+                }
             }
 
             return set;

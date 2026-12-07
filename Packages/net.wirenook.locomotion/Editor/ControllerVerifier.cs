@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEditor.Animations;
 using UnityEngine;
@@ -48,6 +49,7 @@ namespace Wirenook.Locomotion.Editor
             verifier.CadenceRisesBeyondTheFastestGait();
             verifier.PostureFollowsUpright();
             verifier.JumpingAndFallingFollowTheDefaultController();
+            verifier.FlyingIsOneState();
             verifier.InertiaIsFrameRateIndependent();
             verifier.LeanFollowsAccelerationAndSettles();
             verifier.BankFollowsTurns();
@@ -65,6 +67,7 @@ namespace Wirenook.Locomotion.Editor
             using var verifier = new ControllerVerifier(null, rigSource, baseController, null);
             verifier.PostureFollowsUpright();
             verifier.JumpingAndFallingFollowTheDefaultController();
+            verifier.FlyingIsOneState();
             report = verifier._report.ToString();
             return verifier._passed;
         }
@@ -385,6 +388,83 @@ namespace Wirenook.Locomotion.Editor
             Check("Upright switches standing, crouching and prone at VRChat's thresholds", passed, seen.ToString());
         }
 
+        /// <summary>
+        /// With flight on, a controller that has a shape for flying is in
+        /// it and stays in it: crouching, leaving the ground and coming
+        /// back to it are all the same state, which hands tracking back
+        /// and is left only by switching flight off, sitting down or going
+        /// away. The body it plays is off the ground and tipped the way it
+        /// travels.
+        /// </summary>
+        private void FlyingIsOneState()
+        {
+            bool has = _base.layers[0].stateMachine.states.Any(state => state.state.name == "Flying");
+            if (!has)
+            {
+                _report.AppendLine("  --   this set has no shape for flying; with flight on it plays what the ground does");
+                return;
+            }
+
+            var seen = new StringBuilder();
+            bool passed = true;
+            void Expect(LayerStackSimulator simulator, float seconds, string state)
+            {
+                simulator.Run(seconds, Frame);
+                bool there = simulator.IsInState(simulator.Base, 0, state);
+                passed &= there;
+                seen.Append(" " + state + (there ? "" : "(!)"));
+            }
+
+            float standingAnkle, hoverAnkle, aheadHead, hoverHead;
+            using (var simulator = Start(false))
+            {
+                simulator.Run(0.5f, Frame);
+                standingAnkle = Mathf.Min(_rig.Ankle(Side.Left).y, _rig.Ankle(Side.Right).y);
+                simulator.Set(LocomotionControllers.Flight, 1f);
+                Expect(simulator, 0.6f, "Flying");
+                hoverAnkle = Mathf.Min(_rig.Ankle(Side.Left).y, _rig.Ankle(Side.Right).y);
+                hoverHead = _rig.RootPosition(HumanBodyBones.Head).z;
+                // A jump is a step up, and a crouch lets go: neither is a hop or a fall.
+                simulator.Set(LocomotionControllers.Grounded, 0f);
+                simulator.Set(LocomotionControllers.VelocityY, 3f);
+                Expect(simulator, 0.4f, "Flying");
+                simulator.Set(LocomotionControllers.VelocityY, -6f);
+                simulator.Set(LocomotionControllers.Upright, 0.3f);
+                Expect(simulator, 0.6f, "Flying");
+                simulator.Set(LocomotionControllers.Grounded, 1f);
+                simulator.Set(LocomotionControllers.VelocityY, 0f);
+                simulator.Set(LocomotionControllers.Upright, 1f);
+                Move(simulator, 0f, 4f);
+                Expect(simulator, 1f, "Flying");
+                aheadHead = _rig.RootPosition(HumanBodyBones.Head).z;
+                Move(simulator, 0f, 0f);
+                // Sitting down ends it, and standing up again takes it back.
+                simulator.Set(LocomotionControllers.Seated, 1f);
+                Expect(simulator, 0.6f, "Standing");
+                simulator.Set(LocomotionControllers.Seated, 0f);
+                Expect(simulator, 0.6f, "Flying");
+                simulator.Set(LocomotionControllers.Flight, 0f);
+                Expect(simulator, 0.6f, "Standing");
+            }
+
+            using (var simulator = Start(false))
+            {
+                // Switched on in the middle of a fall, it takes over from there.
+                simulator.Run(0.5f, Frame);
+                simulator.Set(LocomotionControllers.Grounded, 0f);
+                simulator.Set(LocomotionControllers.VelocityY, -3f);
+                Expect(simulator, 0.4f, "Short Fall");
+                simulator.Set(LocomotionControllers.Flight, 1f);
+                Expect(simulator, 0.5f, "Flying");
+            }
+
+            bool lifted = hoverAnkle > standingAnkle + 0.02f;
+            bool tipped = aheadHead > hoverHead + 0.03f;
+            Check("with flight on, one state flies: off the ground, tipped ahead at a run", passed && lifted && tipped,
+                seen + "; ankles " + ((hoverAnkle - standingAnkle) * 100f).ToString("F1") + " cm up, head " +
+                ((aheadHead - hoverHead) * 100f).ToString("F1") + " cm ahead at 4 m/s");
+        }
+
         private void JumpingAndFallingFollowTheDefaultController()
         {
             var seen = new StringBuilder();
@@ -404,7 +484,7 @@ namespace Wirenook.Locomotion.Editor
                 foreach (string name in new[]
                          {
                              "Standing", "Crouching", "Prone", "SmallHop", "Short Fall", "LongFall", "QuickLand", "HardLand",
-                             "RestoreTracking", "RestoreToHop",
+                             "RestoreTracking", "RestoreToHop", "Flying",
                          })
                 {
                     if (simulator.IsInState(simulator.Base, 0, name)) return name;
