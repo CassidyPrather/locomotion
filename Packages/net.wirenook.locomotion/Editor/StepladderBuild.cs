@@ -8,6 +8,7 @@ using VRC.SDK3.Avatars.Components;
 using VRC.SDK3.Dynamics.Constraint.Components;
 using VRC.SDK3.Dynamics.Contact.Components;
 using VRC.SDKBase;
+using Wirenook.Assets;
 using Wirenook.Assets.Editor;
 
 namespace Wirenook.Locomotion.Editor
@@ -28,9 +29,9 @@ namespace Wirenook.Locomotion.Editor
     /// right height on every client by construction.
     ///
     /// Whether it is out is one synced bit, decided on the wearer's client:
-    /// a contact on the ground reads how high the feet are, and the ladder
-    /// comes out when they have been above one height for a moment and goes
-    /// away when they drop below a lower one. The gap between the two keeps
+    /// a contact on the ground under each ankle reads how high it is, and
+    /// the ladder comes out when both have been above one height for a
+    /// moment and goes away when either drops below a lower one. The gap between the two keeps
     /// it from flickering at the edge, and deciding in one place keeps every
     /// viewer in agreement.
     ///
@@ -60,9 +61,6 @@ namespace Wirenook.Locomotion.Editor
         /// <summary>Synced: the platform is under the hips, because the wearer is sitting.</summary>
         public const string Sitting = "WN/LadderSit";
 
-        /// <summary>The ground contact's reading; its height part is the one used.</summary>
-        private const string Reading = "WN/LadderFeet";
-        public const string Height = Reading + "_SenderLocalPositionY";
         private const string Tag = "Wirenook/Stepladder/Feet";
 
         /// <summary>How far the left ankle is above the right, in metres: worked out from a reading of each.</summary>
@@ -184,11 +182,14 @@ namespace Wirenook.Locomotion.Editor
                 lower.AddSource(new VRCConstraintSource { SourceTransform = ankles[0], Weight = 0f });
                 lower.AddSource(new VRCConstraintSource { SourceTransform = ankles[1], Weight = 1f });
 
-                // Where the platform is when it is under the feet. Its height
-                // is the one the ladder comes out by, sitting or not.
+                // Where the platform is when it is under the feet. Through
+                // 0.2.2 it had a contact of its own to read its height by;
+                // the two ankles' readings say as much between them, and an
+                // Android or iOS avatar has sixteen contacts in all.
                 var stand = FeaturePrefab.Child(low, "Stand");
                 stand.transform.localPosition = new Vector3(0f, -AnkleHeight, 0f);
-                Read(stand, Tag, Reading, ground);
+                foreach (var spent in new Component[] { stand.GetComponent<VRCContactSender>(), ground.GetComponent<VRCContactReceiver>() })
+                    if (spent != null) Object.DestroyImmediate(spent);
 
                 // Where it is when it is under the hips. The points on the
                 // hips and thighs keep the avatar's own axes as it stands
@@ -211,8 +212,16 @@ namespace Wirenook.Locomotion.Editor
                     var arm = FeaturePrefab.Child(joint, "Arm");
                     arm.transform.localPosition = new Vector3(0f, -ThighArm, ThighArm);
                     var key = name.Replace(" ", "");
-                    Read(joint, Tag + "/" + name, "WN/Ladder" + key, FeaturePrefab.Child(ground, name));
-                    Read(arm, Tag + "/" + name + " Arm", "WN/Ladder" + key + "Arm", FeaturePrefab.Child(ground, name + " Arm"));
+                    var jointRead = FeaturePrefab.Child(ground, name);
+                    var armRead = FeaturePrefab.Child(ground, name + " Arm");
+                    Read(joint, Tag + "/" + name, "WN/Ladder" + key, jointRead);
+                    Read(arm, Tag + "/" + name + " Arm", "WN/Ladder" + key + "Arm", armRead);
+                    // The thighs are read on PC alone: eight contacts, and
+                    // an Android or iOS avatar past sixteen loses all of its
+                    // dynamics. Worn there the readings rest at nought, which
+                    // is standing; seen there, the bit a PC wearer's client
+                    // sends moves the platform all the same.
+                    foreach (var read in new[] { joint, jointRead, armRead }) FeaturePrefab.Ensure<WirenookPcOnly>(read);
                 }
 
                 // The platform: under the feet, or under the hips.
@@ -240,7 +249,7 @@ namespace Wirenook.Locomotion.Editor
                 }
 
                 var fx = ControllerBuilder.Rebuild(Controller);
-                fx.Bool(Shown).Bool(Auto, true).Bool("IsLocal").Bool("Grounded", true).Bool("Seated").Float(Height);
+                fx.Bool(Shown).Bool(Auto, true).Bool("IsLocal").Bool("Grounded", true).Bool("Seated");
                 fx.Bool(LeftLower).Bool(Sitting).Int(TrackingType).Float(Lean).Float(Bend);
                 var readings = new[] { "LeftFoot", "RightFoot", "LeftThigh", "RightThigh", "LeftThighArm", "RightThighArm" };
                 foreach (var reading in readings) fx.Float(HeightOf(reading));
@@ -264,17 +273,20 @@ namespace Wirenook.Locomotion.Editor
 
                 // The wearer's client decides. A hop leaves the ground, and
                 // a seat lifts the feet without lifting the play space, so
-                // neither counts.
+                // neither counts. The height it goes by is the lower sole's:
+                // up is both ankles above a height, down is either below it.
+                var (left, right) = (HeightOf("LeftFoot"), HeightOf("RightFoot"));
+                const float raise = RaiseAbove + AnkleHeight, drop = LowerBelow + AnkleHeight;
                 var watch = fx.Layer("Stepladder Watch");
                 var down = watch.State("Down");
                 var rising = watch.State("Rising", fx.Clip("Stepladder dwell", clip => clip.Hold(DwellSeconds)));
                 var up = watch.State("Up");
                 down.Behaviour<VRCAvatarParameterDriver>(driver => SetLocally(driver, Shown, 0f));
                 up.Behaviour<VRCAvatarParameterDriver>(driver => SetLocally(driver, Shown, 1f));
-                down.To(rising).IfTrue("IsLocal").IfTrue(Auto).IfTrue("Grounded").IfFalse("Seated").Greater(Height, RaiseAbove);
-                rising.To(down).Less(Height, RaiseAbove).Or().IfFalse("Grounded").Or().IfFalse(Auto).Or().IfTrue("Seated");
+                down.To(rising).IfTrue("IsLocal").IfTrue(Auto).IfTrue("Grounded").IfFalse("Seated").Greater(left, raise).Greater(right, raise);
+                rising.To(down).Less(left, raise).Or().Less(right, raise).Or().IfFalse("Grounded").Or().IfFalse(Auto).Or().IfTrue("Seated");
                 rising.To(up).AfterTime(1f);
-                up.To(down).Less(Height, LowerBelow).Or().IfFalse(Auto).Or().IfTrue("Seated");
+                up.To(down).Less(left, drop).Or().Less(right, drop).Or().IfFalse(Auto).Or().IfTrue("Seated");
 
                 // An animator cannot compare two parameters, but a blend
                 // tree can add and subtract them: every reading weighs a
@@ -345,7 +357,7 @@ namespace Wirenook.Locomotion.Editor
                     FeaturePrefab.SyncedBool(LeftLower),
                     FeaturePrefab.SyncedBool(Sitting),
                 };
-                foreach (var local in new[] { Height, Lean, Bend }.Concat(readings.Select(HeightOf)))
+                foreach (var local in new[] { Lean, Bend }.Concat(readings.Select(HeightOf)))
                     parameters.Add(new ParameterConfig { nameOrPrefix = local, syncType = ParameterSyncType.NotSynced, localOnly = true });
                 FeaturePrefab.Parameters(root, parameters.ToArray());
                 FeaturePrefab.InstallMenu(root);

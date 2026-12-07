@@ -66,6 +66,7 @@ GameObject:
   - component: {fileID: 6307721377736960049}
   - component: {fileID: 3618111451168554315}
   - component: {fileID: 7460200778449239668}
+  - component: {fileID: 4617810116564904796}
   m_Layer: 0
   m_Name: Left Thigh
   m_TagString: Untagged
@@ -131,6 +132,18 @@ MonoBehaviour:
   contentTypes: -1
   collisionTags:
   - Wirenook/Stepladder/Feet/Left Thigh
+--- !u!114 &4617810116564904796
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 823298941537129054}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee1467e0dd24a5b4781552a7a0a1d130, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &1122399590621829239
 GameObject:
   m_ObjectHideFlags: 0
@@ -399,16 +412,6 @@ MonoBehaviour:
     defaultValue: 0
     saved: 0
     hasExplicitDefaultValue: 1
-    m_overrideAnimatorDefaults: 0
-  - nameOrPrefix: WN/LadderFeet_SenderLocalPositionY
-    remapTo: 
-    internalParameter: 0
-    isPrefix: 0
-    syncType: 0
-    localOnly: 1
-    defaultValue: 0
-    saved: 0
-    hasExplicitDefaultValue: 0
     m_overrideAnimatorDefaults: 0
   - nameOrPrefix: WN/LadderLean
     remapTo: 
@@ -712,6 +715,7 @@ GameObject:
   m_Component:
   - component: {fileID: 5898029423317375598}
   - component: {fileID: 7178942349433841989}
+  - component: {fileID: 8338965538365488800}
   m_Layer: 0
   m_Name: Left Thigh
   m_TagString: Untagged
@@ -768,6 +772,18 @@ MonoBehaviour:
   separateShaderParameter: 
   shaderTargetRenderers: []
   advancedParameters: 2
+--- !u!114 &8338965538365488800
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2681233778026296832}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee1467e0dd24a5b4781552a7a0a1d130, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &3666134537795510576
 GameObject:
   m_ObjectHideFlags: 0
@@ -988,6 +1004,7 @@ GameObject:
   - component: {fileID: 8457847191192713559}
   - component: {fileID: 843977866715639353}
   - component: {fileID: 1769436466766218832}
+  - component: {fileID: 8862644531859650108}
   m_Layer: 0
   m_Name: Right Thigh
   m_TagString: Untagged
@@ -1053,6 +1070,18 @@ MonoBehaviour:
   contentTypes: -1
   collisionTags:
   - Wirenook/Stepladder/Feet/Right Thigh
+--- !u!114 &8862644531859650108
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4613686321072084174}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee1467e0dd24a5b4781552a7a0a1d130, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &5272954671354133272
 GameObject:
   m_ObjectHideFlags: 0
@@ -1063,6 +1092,7 @@ GameObject:
   m_Component:
   - component: {fileID: 8095925029578032135}
   - component: {fileID: 4602085268864535731}
+  - component: {fileID: 311975157836513108}
   m_Layer: 0
   m_Name: Right Thigh
   m_TagString: Untagged
@@ -1119,6 +1149,18 @@ MonoBehaviour:
   separateShaderParameter: 
   shaderTargetRenderers: []
   advancedParameters: 2
+--- !u!114 &311975157836513108
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5272954671354133272}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee1467e0dd24a5b4781552a7a0a1d130, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &5691622712741939763
 GameObject:
   m_ObjectHideFlags: 0
@@ -1400,7 +1442,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 5659637143159504031}
-  - component: {fileID: 8532465487831903401}
   m_Layer: 0
   m_Name: Stand
   m_TagString: Untagged
@@ -1423,29 +1464,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 6030619829429541862}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &8532465487831903401
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 5870605498275391866}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: -802764141, guid: 80f1b8067b0760e4bb45023bc2e9de66, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  rootTransform: {fileID: 0}
-  shapeType: 0
-  radius: 0.05
-  height: 2
-  size: {x: 1, y: 1, z: 1}
-  position: {x: 0, y: 0, z: 0}
-  rotation: {x: 0, y: 0, z: 0, w: 1}
-  localOnly: 1
-  contentTypes: -1
-  collisionTags:
-  - Wirenook/Stepladder/Feet
 --- !u!1 &7205096968050947816
 GameObject:
   m_ObjectHideFlags: 0
@@ -1522,6 +1540,7 @@ GameObject:
   m_Component:
   - component: {fileID: 3343974656828760401}
   - component: {fileID: 5087955129173709788}
+  - component: {fileID: 7904979611006078105}
   m_Layer: 0
   m_Name: Right Thigh Arm
   m_TagString: Untagged
@@ -1578,6 +1597,18 @@ MonoBehaviour:
   separateShaderParameter: 
   shaderTargetRenderers: []
   advancedParameters: 2
+--- !u!114 &7904979611006078105
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7512848706434265188}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee1467e0dd24a5b4781552a7a0a1d130, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &7613041359228800987
 GameObject:
   m_ObjectHideFlags: 0
@@ -1587,7 +1618,6 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 7329225264480126122}
-  - component: {fileID: 1078280764227439350}
   m_Layer: 0
   m_Name: Ground
   m_TagString: Untagged
@@ -1616,40 +1646,6 @@ Transform:
   - {fileID: 3343974656828760401}
   m_Father: {fileID: 8655487779038587389}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &1078280764227439350
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7613041359228800987}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: -1450912254, guid: 80f1b8067b0760e4bb45023bc2e9de66, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
-  rootTransform: {fileID: 0}
-  shapeType: 0
-  radius: 3
-  height: 2
-  size: {x: 1, y: 1, z: 1}
-  position: {x: 0, y: 0, z: 0}
-  rotation: {x: 0, y: 0, z: 0, w: 1}
-  localOnly: 1
-  contentTypes: -1
-  collisionTags:
-  - Wirenook/Stepladder/Feet
-  allowSelf: 1
-  allowOthers: 0
-  useFaceProximity: 0
-  receiverType: 0
-  parameter: WN/LadderFeet
-  minVelocity: 0.05
-  writeToMaterials: 0
-  writeToMaterialsContactTags: 0
-  separateShaderParameter: 
-  shaderTargetRenderers: []
-  advancedParameters: 2
 --- !u!1 &8428599266151511239
 GameObject:
   m_ObjectHideFlags: 0
@@ -1787,6 +1783,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7481143107685910715}
   - component: {fileID: 1765360355001376170}
+  - component: {fileID: 1596179381237476875}
   m_Layer: 0
   m_Name: Left Thigh Arm
   m_TagString: Untagged
@@ -1843,6 +1840,18 @@ MonoBehaviour:
   separateShaderParameter: 
   shaderTargetRenderers: []
   advancedParameters: 2
+--- !u!114 &1596179381237476875
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8704590517809491624}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ee1467e0dd24a5b4781552a7a0a1d130, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &8958422013577220767
 GameObject:
   m_ObjectHideFlags: 0

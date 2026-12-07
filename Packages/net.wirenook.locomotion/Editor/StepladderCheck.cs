@@ -203,13 +203,10 @@ namespace Wirenook.Locomotion.Editor
                 if (!_local) return;
                 _animator.SetFloat(StepladderBuild.HeightOf("LeftFoot"), left);
                 _animator.SetFloat(StepladderBuild.HeightOf("RightFoot"), right);
-                // The platform's own reading follows whichever ankle the client has named.
-                _lowest = (left, right);
                 _hips = Mathf.Max(left, right) + 0.8f;
                 Thighs(_bent.left, _bent.right);
             }
 
-            private (float left, float right) _lowest;
             private (float left, float right) _bent = (-1f, -1f);
 
             /// <summary>Each thigh from -1, hanging straight, to 1, level.</summary>
@@ -233,13 +230,6 @@ namespace Wirenook.Locomotion.Editor
 
             public void Step()
             {
-                if (_local)
-                {
-                    // The contact under the platform: the ankle the weights name, less the sole.
-                    var weight = _low.Sources[0].Weight;
-                    _animator.SetFloat(StepladderBuild.Height, Mathf.Lerp(_lowest.right, _lowest.left, weight) - 0.09f);
-                }
-
                 _animator.Update(Frame);
                 for (var layer = 0; layer < _current.Length; layer++)
                 {

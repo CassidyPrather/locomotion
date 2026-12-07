@@ -96,10 +96,12 @@ than that the lengths of rail overlap, which a flat colour hides, and the
 lowest length runs into the floor.
 
 Whether it is out is one synced bit, and the wearer's client decides it. A
-contact on the ground reads how high the soles are (the sender-position
-output of SDK 3.10.6). The ladder comes out once they have been more than
-0.30 m up for 0.4 s, with the player grounded and not seated, so hops and
-chairs do not count; it goes away below 0.18 m. The gap between the two
+contact on the ground under each ankle reads how high it is (the
+sender-position output of SDK 3.10.6). The ladder comes out once both
+soles have been more than 0.30 m up for 0.4 s, with the player grounded
+and not seated, so hops and chairs do not count; it goes away when either
+is below 0.18 m. That is the height of the lower sole, said as two
+conditions, since an animator cannot take the lower of two numbers. The gap between the two
 heights keeps it from flickering at the edge, and deciding in one place
 keeps every viewer in agreement. The menu's "Stepladder" switch (on by
 default) is permission for it to come out by itself.
@@ -135,8 +137,20 @@ Whether the ladder is out goes by the feet either way: sitting down on a
 real chair with your feet on the real floor does not bring it out.
 
 All of the reading is done with local-only contacts on the wearer's
-client, which cost no rank. A contact reaches 3 m, so above about 2 m off
-the floor the thighs go unread and the platform stays as it was.
+client, which cost no rank: four for the ankles and eight for the thighs.
+The thighs' eight are left out of Android and iOS builds
+(`WirenookPcOnly`). An avatar there with more than sixteen contacts has
+every dynamic component taken off it, and whether local-only ones count
+towards that is not something the SDK says, so the ladder keeps to four.
+Someone wearing the ladder on Android or iOS has it under the lower foot
+and never under the hips; someone watching from there sees a PC wearer's
+ladder go under the hips all the same, since the bit is the wearer's to
+send. (A first build of the two rules read fourteen contacts on every
+platform, with one more pair under the platform itself; the avatars that
+carry the ladder with other contacts failed their mobile check with
+twenty-six, and the pair was found to say nothing the ankles do not.) A
+contact reaches 3 m, so above about 2 m off the floor the thighs go unread
+and the platform stays as it was.
 
 The model is skinned and joins the avatar's mesh, so it costs no mesh or
 material slot. The price is that a merged mesh is culled by the avatar's
@@ -764,7 +778,9 @@ four moments of its loop; `NapCycle` has three headless tests.
 
 Not checked, because only a client can:
 
-- That the six new contacts read as the old one does, that the sums made
+- That the six contacts of the ankles and thighs read heights as the one
+  under the platform did (it was the only one worn in the client, and is
+  gone: the ladder now comes out by the ankles' two), that the sums made
   of them come out as in the editor, and how the 0.15 s and 0.3 s moves
   look with a viewer's copy of the feet a little behind the wearer's.
 - Where sitting begins in practice. Halfway between hanging and level is
