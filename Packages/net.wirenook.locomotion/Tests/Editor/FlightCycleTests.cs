@@ -90,7 +90,8 @@ namespace Wirenook.Locomotion.Tests
             var level = new FlightCycle(profile, Body, 0f, 0f).Evaluate(0.2f);
             var rising = new FlightCycle(profile, Body, 0f, 0f, FlightMoment.Rising).Evaluate(0.2f);
             var sinking = new FlightCycle(profile, Body, 0f, 0f, FlightMoment.Sinking).Evaluate(0.2f);
-            Assert.Greater(rising.RightFoot.Ankle.Y, level.RightFoot.Ankle.Y + 0.01f, "a knee comes up going up");
+            // A little: the lift going up was lowered until the knee no longer stood out in front (7 mm at the ankle on this body).
+            Assert.Greater(rising.RightFoot.Ankle.Y, level.RightFoot.Ankle.Y + 0.005f, "a knee comes up going up");
             Assert.Greater(sinking.LeftFoot.Ankle.Y, level.LeftFoot.Ankle.Y + 0.02f, "both knees bend coming down");
             Assert.Greater(sinking.RightFoot.Ankle.X - sinking.LeftFoot.Ankle.X, level.RightFoot.Ankle.X - level.LeftFoot.Ankle.X, "and the feet part");
             Assert.Greater(sinking.LeftArm.Spread, rising.LeftArm.Spread, "arms out coming down");
