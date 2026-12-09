@@ -250,7 +250,7 @@ MonoBehaviour:
     MinimumVersion: 1.18.0
   Control:
     name: Dash speed
-    icon: {fileID: 2800000, guid: 9708b44ea0116bd419ef2a99955a1dab, type: 3}
+    icon: {fileID: 2800000, guid: d61348c309425cd4880071a0a465a843, type: 3}
     type: 203
     parameter:
       name: 
@@ -529,7 +529,7 @@ MonoBehaviour:
     MinimumVersion: 1.18.0
   Control:
     name: Hold to dash
-    icon: {fileID: 2800000, guid: 9708b44ea0116bd419ef2a99955a1dab, type: 3}
+    icon: {fileID: 2800000, guid: 7cbfbd35a0dd4bf4e9af8b813581ec1c, type: 3}
     type: 101
     parameter:
       name: WN/Dash/Hold
@@ -594,7 +594,7 @@ MonoBehaviour:
     MinimumVersion: 1.18.0
   Control:
     name: Dash on jump
-    icon: {fileID: 2800000, guid: 9708b44ea0116bd419ef2a99955a1dab, type: 3}
+    icon: {fileID: 2800000, guid: 28bf4df21c37e514fac8732d98134b3f, type: 3}
     type: 102
     parameter:
       name: WN/Dash

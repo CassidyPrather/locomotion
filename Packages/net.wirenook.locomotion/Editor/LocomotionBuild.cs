@@ -245,6 +245,24 @@ namespace Wirenook.Locomotion.Editor
         }
 
         /// <summary>
+        /// Lays the menu out again on styles already baked into
+        /// <paramref name="outputFolder"/>, without baking: for when only a
+        /// label or an icon of the menu has changed. Baking every style
+        /// takes most of an hour.
+        /// </summary>
+        public static string StylesMenu(string outputFolder)
+        {
+            outputFolder = outputFolder.Replace('\\', '/').TrimEnd('/');
+            var baseController = AssetDatabase.LoadAssetAtPath<AnimatorController>(outputFolder + "/" + LocomotionControllers.BaseFile);
+            var additive = AssetDatabase.LoadAssetAtPath<AnimatorController>(outputFolder + "/" + LocomotionControllers.AdditiveFile);
+            if (baseController == null || additive == null)
+                throw new InvalidOperationException("No styles are baked in " + outputFolder + "; bake them first (BakeStyles).");
+            BuildStylesPrefab(outputFolder + "/" + StylesPrefabFile, baseController, additive);
+            AssetDatabase.SaveAssets();
+            return "Laid out the menu of " + outputFolder + "/" + StylesPrefabFile;
+        }
+
+        /// <summary>
         /// The same drop-in for a controller that holds every style, with
         /// the menu that chooses one: a "Walk style" folder holding a switch
         /// per style. The choice is one synced integer, so everyone sees the
@@ -273,7 +291,8 @@ namespace Wirenook.Locomotion.Editor
                 {
                     var item = FeaturePrefab.Child(root, names[index]);
                     item.transform.SetSiblingIndex(index);
-                    FeaturePrefab.MenuToggle(item, names[index], "locomotion", LocomotionControllers.Style, index);
+                    // Each style has an icon named for it: "Bouncy" is gait-bouncy.
+                    FeaturePrefab.MenuToggle(item, names[index], "gait-" + names[index].ToLowerInvariant(), LocomotionControllers.Style, index);
                 }
             });
         }

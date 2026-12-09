@@ -52,7 +52,10 @@ To choose a style for an avatar by wearing it:
   controllers and writes a `Wirenook Locomotion Styles.prefab` that installs
   them with a **Walk style** menu: one switch per style, one synced integer
   (eight bits). Put it on the avatar in place of the locomotion prefab, not
-  beside it, and switch between the styles in game.
+  beside it, and switch between the styles in game. Each switch has an icon
+  named for its style (`gait-bouncy`, `gait-dainty`, ...; a new style needs
+  one in `net.wirenook.assets`). `LocomotionBuild.StylesMenu(outputFolder)`
+  lays the menu out again on what is already baked.
 
   It is a tool for choosing, not something to keep on an avatar: the Base
   controller holds every style's clips, about 15 MB of text apiece.

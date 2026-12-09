@@ -205,13 +205,13 @@ namespace Wirenook.Locomotion.Editor
                 FeaturePrefab.InstallMenu(root);
                 FeaturePrefab.MenuFolder(root, "Dash", "run");
                 var onJump = FeaturePrefab.Child(root, "Menu On jump");
-                FeaturePrefab.MenuToggle(onJump, "Dash on jump", "run", OnJump);
+                FeaturePrefab.MenuToggle(onJump, "Dash on jump", "dash-jump", OnJump);
                 Local(onJump);
                 var hold = FeaturePrefab.Child(root, "Menu Hold");
-                FeaturePrefab.MenuButton(hold, "Hold to dash", "run", Hold);
+                FeaturePrefab.MenuButton(hold, "Hold to dash", "dash-hold", Hold);
                 Local(hold);
                 var speed = FeaturePrefab.Child(root, "Menu Speed");
-                FeaturePrefab.MenuRadial(speed, "Dash speed", "run", Speed, saved: true);
+                FeaturePrefab.MenuRadial(speed, "Dash speed", "dash-speed", Speed, saved: true);
                 Local(speed);
 
                 // The wall is a collider, and VRChat disables colliders on
