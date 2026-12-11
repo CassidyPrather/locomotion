@@ -272,7 +272,10 @@ namespace Wirenook.Locomotion.Editor
         {
             FeaturePrefab.Edit(path, root =>
             {
-                FeaturePrefab.Describe(root, "locomotion-styles", "Walk styles to choose between", "locomotion", "");
+                // A walk of its own says nothing on an avatar's picture, where every avatar has one;
+                // a choice of walks does, and is shown there by an icon of its own.
+                FeaturePrefab.Describe(root, "locomotion-styles", "Walk styles to choose between", "locomotion", "walk styles", 5,
+                    summaryIcon: "walk");
                 Replace(root, VRCAvatarDescriptor.AnimLayerType.Base, baseController);
                 Replace(root, VRCAvatarDescriptor.AnimLayerType.Additive, additive);
 
