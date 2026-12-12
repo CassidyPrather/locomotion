@@ -43,6 +43,24 @@ namespace Wirenook.Locomotion.Editor
         /// <summary>VelocityY, in m/s, at which a flier is wholly rising or sinking, and inside which it is neither.</summary>
         private const float FlightClimb = 2.5f, FlightLevel = 0.4f;
 
+        /// <summary>
+        /// The stepladder's bits (<see cref="StepladderBuild"/>): the wearer
+        /// stands above the ground on a play space moved up, the ladder may
+        /// come out under them, and they are sitting, on something real.
+        /// Synced bools in the avatar's parameters and floats here, where
+        /// they choose a motion as well as a state. On an avatar without
+        /// the stepladder nothing ever sets them.
+        /// </summary>
+        public const string Lifted = StepladderBuild.Shown;
+        public const string Ladder = StepladderBuild.Auto;
+        public const string Sat = StepladderBuild.Sitting;
+
+        /// <summary>
+        /// Speed over the ground, in m/s, at which a wearer who is up there
+        /// without a ladder starts to fly, and under which they stand again.
+        /// </summary>
+        private const float LiftedFlightStarts = 0.5f, LiftedFlightEnds = 0.15f;
+
         // Parameters the controllers compute for themselves. They are not in
         // any expression parameter list, so they are neither synced nor
         // shared between playable layers; each controller that needs one
@@ -104,6 +122,7 @@ namespace Wirenook.Locomotion.Editor
                 // VRMode is an integer in VRChat. Declared as a float it can
                 // drive a blend tree, which picks the clip set without adding states.
                 .Float(VRMode)
+                .Float(Lifted).Float(Ladder, 1f).Float(Sat)
                 .Float(Cadence, 1f);
             // The same goes for the style: an integer in the menu, a float here.
             if (bakes.Count > 1) builder.Float(Style);
@@ -115,27 +134,45 @@ namespace Wirenook.Locomotion.Editor
             // tracked ones by VRMode; then, with several styles, the one
             // the Style parameter names. At a whole number a 1D tree plays
             // exactly one child, so the styles never mix.
-            Motion Choose(string name, Func<ClipSet, string, Motion> make)
+            // `tracked` is what a headset gets where that is not the same thing made of the
+            // tracked clips.
+            Motion Choose(string name, Func<ClipSet, string, Motion> make, Func<ClipSet, string, Motion> tracked = null)
             {
                 var perStyle = bakes.Select(bake =>
                 {
                     string label = name + (bakes.Count > 1 ? " [" + bake.Name + "]" : "");
                     return (Motion)trees.Between(label, VRMode,
                         0f, make(bake.Desktop, label + " (desktop)"),
-                        1f, make(bake.Tracked, label + " (tracked)"));
+                        1f, (tracked ?? make)(bake.Tracked, label + " (tracked)"));
                 }).ToList();
                 return perStyle.Count == 1
                     ? perStyle[0]
                     : builder.Tree(name, Style, perStyle.Select((motion, index) => ((float)index, motion)).ToArray());
             }
 
+            // On the ladder nothing walks. The wearer stands on a step, and what a thumbstick
+            // does up there is move the ladder under them: the gait gives way to standing as
+            // they are, upright or crouched.
+            Motion OffTheLadder(string label, Motion gait, BakedClip standing)
+            {
+                return trees.Between(label + ", or on a ladder", Lifted, 0f, gait,
+                    1f, trees.Between(label + " on a ladder", Ladder, 0f, gait, 1f, Store(builder, standing)));
+            }
+
             var motions = new LocomotionMotions
             {
-                Standing = Choose("Standing", (set, label) => GaitTree(builder, trees, set.Idle, set.Moving, label, bakes[0].Blend)),
-                Crouching = Choose("Crouching", (set, label) => GaitTree(builder, trees, set.CrouchIdle, set.Crouching, label, bakes[0].Blend)),
+                Standing = Choose("Standing", (set, label) =>
+                    OffTheLadder(label, GaitTree(builder, trees, set.Idle, set.Moving, label, bakes[0].Blend), set.Idle)),
+                // Down low in a headset the wearer is sitting or kneeling on a real floor, and a
+                // thumbstick there shifts them a little: they slide as they are. Legs that walked
+                // or crawled under them had nothing to do with what theirs were doing. At a desk
+                // crouching and lying down are ways of getting about, and keep their gaits.
+                Crouching = Choose("Crouching", (set, label) =>
+                        OffTheLadder(label, GaitTree(builder, trees, set.CrouchIdle, set.Crouching, label, bakes[0].Blend), set.CrouchIdle),
+                    (set, label) => Store(builder, set.CrouchIdle)),
                 Prone = bakes[0].Desktop.Prone != null ? Choose("Prone", (set, label) => Store(builder, set.Prone))
                     : bakes[0].ProneLiesStill ? Proxy("low_crawl_still")
-                    : ProneTree(trees),
+                    : trees.Between("Prone", VRMode, 0f, ProneTree(trees), 1f, Proxy("low_crawl_still")),
                 Still = Choose("Standing still", (set, label) => Store(builder, set.Lean.Neutral)),
                 Rising = Choose("Rising", (set, label) => Store(builder, set.Rising)),
                 Falling = Choose("Falling", (set, label) => Store(builder, set.Falling)),
@@ -190,7 +227,8 @@ namespace Wirenook.Locomotion.Editor
 
             var builder = ControllerBuilder.Rebuild(path);
             builder.Float(VelocityX).Float(VelocityY).Float(VelocityZ).Float(Upright, 1f)
-                .Bool(Grounded, true).Bool(Seated).Bool(Afk).Float(VRMode).Float(Cadence, 1f).Bool(Flight);
+                .Bool(Grounded, true).Bool(Seated).Bool(Afk).Float(VRMode).Float(Cadence, 1f).Bool(Flight)
+                .Float(Lifted).Float(Ladder, 1f).Float(Sat);
             var trees = new Trees(builder);
             var blend = BlendTreeType.FreeformDirectional2D;
             BuildLocomotionLayer(builder, new LocomotionMotions
@@ -419,11 +457,18 @@ namespace Wirenook.Locomotion.Editor
             // and gives back on the way out. Standing, crouching and prone
             // never touch tracking: the avatar's Force Locomotion Animations
             // option decides whether the gaits play in full-body tracking.
+            //
+            // All but the head, which the default hands over too for a long
+            // fall and for both landings. A headset's view stays where the
+            // wearer's head is whatever the avatar's head does, so a head
+            // that goes where a clip puts it leaves the view behind, inside
+            // the neck and chest: for the second after every drop off a
+            // kerb, and worst looking down, which is where one looks to land.
             Track(smallHop, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
             Track(shortFall, Tracking.Tracking, Tracking.Tracking, Tracking.Animation);
-            Track(longFall, Tracking.Animation, Tracking.Animation, Tracking.Animation);
-            Track(quickLand, Tracking.Animation, Tracking.NoChange, Tracking.Animation);
-            Track(hardLand, Tracking.Animation, Tracking.NoChange, Tracking.Animation);
+            Track(longFall, Tracking.Tracking, Tracking.Animation, Tracking.Animation);
+            Track(quickLand, Tracking.Tracking, Tracking.NoChange, Tracking.Animation);
+            Track(hardLand, Tracking.Tracking, Tracking.NoChange, Tracking.Animation);
             Track(restoreTracking, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
             Track(restoreToHop, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
 
@@ -439,8 +484,35 @@ namespace Wirenook.Locomotion.Editor
                 Track(flying, Tracking.Tracking, Tracking.Tracking, Tracking.Tracking);
                 foreach (var from in new[] { standing, crouching, prone, smallHop, shortFall, restoreToHop })
                     from.To(flying).Fade(0.3f).IfTrue(Flight).IfFalse(Seated).IfFalse(Afk);
-                flying.To(standing).Fade(0.3f).IfFalse(Flight).Or().IfTrue(Seated).Or().IfTrue(Afk);
+
+                // Up on a play space with no ladder under them, a wearer who travels is not
+                // walking on anything: they fly for as long as they keep going, and stand in
+                // the air again when they stop.
+                foreach (var from in new[] { standing, crouching })
+                {
+                    TransitionBuilder Aloft() => from.To(flying).Fade(0.3f)
+                        .Greater(Lifted, 0.5f).Less(Ladder, 0.5f).Less(Sat, 0.5f).IfFalse(Seated).IfFalse(Afk);
+                    Aloft().Greater(VelocityX, LiftedFlightStarts);
+                    Aloft().Less(VelocityX, -LiftedFlightStarts);
+                    Aloft().Greater(VelocityZ, LiftedFlightStarts);
+                    Aloft().Less(VelocityZ, -LiftedFlightStarts);
+                }
+
+                flying.To(standing).Fade(0.3f).IfTrue(Seated).Or().IfTrue(Afk)
+                    .Or().IfFalse(Flight).Less(Lifted, 0.5f)
+                    .Or().IfFalse(Flight).Greater(Ladder, 0.5f)
+                    .Or().IfFalse(Flight).Greater(Sat, 0.5f)
+                    .Or().IfFalse(Flight).Less(VelocityX, LiftedFlightEnds).Greater(VelocityX, -LiftedFlightEnds)
+                        .Less(VelocityZ, LiftedFlightEnds).Greater(VelocityZ, -LiftedFlightEnds);
             }
+
+            // Sitting on something real, as trackers on the hips and feet say (the stepladder's
+            // watch): the legs are the wearer's own until a thumbstick moves them, when VRChat
+            // gives the legs to this layer. They are given a seat's pose to slide in, not a walk.
+            var sitting = layer.State("Sitting", Proxy("sit"));
+            foreach (var from in new[] { standing, crouching, prone })
+                from.To(sitting).Fade(0.25f).Greater(Sat, 0.5f).IfFalse(Seated).IfFalse(Afk);
+            sitting.To(standing).Fade(0.25f).Less(Sat, 0.5f).Or().IfTrue(Seated).Or().IfTrue(Afk);
 
             standing.To(crouching).Fade(0.5f).Less(Upright, 0.68f);
             crouching.To(standing).Fade(0.2f).Greater(Upright, 0.7f);

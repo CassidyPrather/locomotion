@@ -436,19 +436,26 @@ namespace Wirenook.Locomotion.Tests
         }
 
         [Test]
-        public void TrackedUpperBodyKeepsTheLegsAndStillsTheTorso()
+        public void TrackedUpperBodyKeepsTheLegsAndTheHipsAndCalmsTheChest()
         {
             var full = Cycle(0f, 2f);
             var tracked = Cycle(0f, 2f, new GaitProfile().ForTrackedUpperBody());
+            float fullTurn = 0f, trackedTurn = 0f;
             for (int i = 0; i < 20; i++)
             {
                 float phase = i / 20f;
                 var a = full.Evaluate(phase);
                 var b = tracked.Evaluate(phase);
                 AreClose(a.LeftFoot.Ankle, b.LeftFoot.Ankle, 1e-5f, "feet are unchanged");
-                AreClose(Quaternion.Identity, b.ChestRotation, 0.02f, "chest stays square");
+                Assert.AreEqual(a.PelvisPosition.X, b.PelvisPosition.X, 1e-5f, "the hips sway as far");
+                Assert.AreEqual(Yaw(a.PelvisRotation), Yaw(b.PelvisRotation), 1e-4f, "the hips turn as far");
                 Assert.AreEqual(0f, b.LeftArm.Swing, 1e-6f, "arms do not swing");
+                fullTurn = MathF.Max(fullTurn, MathF.Abs(Yaw(a.ChestRotation)));
+                trackedTurn = MathF.Max(trackedTurn, MathF.Abs(Yaw(b.ChestRotation)));
             }
+
+            Assert.Greater(trackedTurn, 0.2f * fullTurn, "the chest still turns against the hips");
+            Assert.Less(trackedTurn, 0.8f * fullTurn, "the chest turns less than it does untracked");
         }
 
         private static void Count(GaitPose pose, ref int bothDown, ref int bothUp)

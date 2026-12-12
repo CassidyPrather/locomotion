@@ -49,10 +49,16 @@ namespace Wirenook.Locomotion.Editor
         public const string Prefab = Package + "/Prefabs/Wirenook Stepladder.prefab";
         public const string Controller = Package + "/Generated/stepladder-fx.controller";
 
-        /// <summary>Synced: the ladder is out.</summary>
+        /// <summary>
+        /// Synced: the wearer stands above the ground, on a play space moved
+        /// up. The ladder is out while this and <see cref="Auto"/> are both
+        /// on. With the switch off there is no ladder, and the bit is what
+        /// the walk goes by instead: a wearer who travels up there flies
+        /// (LocomotionControllers).
+        /// </summary>
         public const string Shown = "WN/Ladder";
 
-        /// <summary>The menu switch: the ladder may come out by itself.</summary>
+        /// <summary>The menu switch: the ladder comes out when the wearer is up there.</summary>
         public const string Auto = "WN/LadderAuto";
 
         /// <summary>Synced: the left foot is the lower of the two.</summary>
@@ -266,15 +272,18 @@ namespace Wirenook.Locomotion.Editor
                 var appear = layer.State("Appear", Parts("appear", PopToggle.Overshoot(0f, 1f, PopToggle.AppearSeconds)));
                 var on = layer.State("On", Parts("on", AnimationCurve.Constant(0f, 1f / 60f, 1f)));
                 var disappear = layer.State("Disappear", Parts("disappear", PopToggle.Overshoot(1f, 0f, PopToggle.DisappearSeconds)));
-                off.To(appear).IfTrue(Shown);
+                off.To(appear).IfTrue(Shown).IfTrue(Auto);
                 appear.To(on).AfterTime(1f);
-                on.To(disappear).IfFalse(Shown);
+                on.To(disappear).IfFalse(Shown).Or().IfFalse(Auto);
                 disappear.To(off).AfterTime(1f);
 
                 // The wearer's client decides. A hop leaves the ground, and
                 // a seat lifts the feet without lifting the play space, so
                 // neither counts. The height it goes by is the lower sole's:
                 // up is both ankles above a height, down is either below it.
+                // It decides this whether or not the ladder may come out:
+                // the switch is the ladder's, and where the wearer stands is
+                // a fact the walk wants as well.
                 var (left, right) = (HeightOf("LeftFoot"), HeightOf("RightFoot"));
                 const float raise = RaiseAbove + AnkleHeight, drop = LowerBelow + AnkleHeight;
                 var watch = fx.Layer("Stepladder Watch");
@@ -283,10 +292,10 @@ namespace Wirenook.Locomotion.Editor
                 var up = watch.State("Up");
                 down.Behaviour<VRCAvatarParameterDriver>(driver => SetLocally(driver, Shown, 0f));
                 up.Behaviour<VRCAvatarParameterDriver>(driver => SetLocally(driver, Shown, 1f));
-                down.To(rising).IfTrue("IsLocal").IfTrue(Auto).IfTrue("Grounded").IfFalse("Seated").Greater(left, raise).Greater(right, raise);
-                rising.To(down).Less(left, raise).Or().Less(right, raise).Or().IfFalse("Grounded").Or().IfFalse(Auto).Or().IfTrue("Seated");
+                down.To(rising).IfTrue("IsLocal").IfTrue("Grounded").IfFalse("Seated").Greater(left, raise).Greater(right, raise);
+                rising.To(down).Less(left, raise).Or().Less(right, raise).Or().IfFalse("Grounded").Or().IfTrue("Seated");
                 rising.To(up).AfterTime(1f);
-                up.To(down).Less(left, drop).Or().Less(right, drop).Or().IfFalse(Auto).Or().IfTrue("Seated");
+                up.To(down).Less(left, drop).Or().Less(right, drop).Or().IfTrue("Seated");
 
                 // An animator cannot compare two parameters, but a blend
                 // tree can add and subtract them: every reading weighs a

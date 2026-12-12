@@ -98,16 +98,24 @@ the right height on every client by construction. It reaches 2.9 m; lower
 than that the lengths of rail overlap, which a flat colour hides, and the
 lowest length runs into the floor.
 
-Whether it is out is one synced bit, and the wearer's client decides it. A
-contact on the ground under each ankle reads how high it is (the
-sender-position output of SDK 3.10.6). The ladder comes out once both
+Whether the wearer is up there is one synced bit, and the wearer's client
+decides it. A contact on the ground under each ankle reads how high it is
+(the sender-position output of SDK 3.10.6). The bit goes on once both
 soles have been more than 0.30 m up for 0.4 s, with the player grounded
-and not seated, so hops and chairs do not count; it goes away when either
+and not seated, so hops and chairs do not count; it goes off when either
 is below 0.18 m. That is the height of the lower sole, said as two
 conditions, since an animator cannot take the lower of two numbers. The gap between the two
 heights keeps it from flickering at the edge, and deciding in one place
 keeps every viewer in agreement. The menu's "Stepladder" switch (on by
-default) is permission for it to come out by itself.
+default) is a second synced bit, and the ladder is out while both are on.
+
+The walk goes by the same two bits (`LocomotionControllers`, on an avatar
+that has both). On the ladder nothing walks: a thumbstick up there moves
+the ladder under the wearer, who stands on it as they are. With the switch
+off there is no ladder, and a wearer who travels up there flies, in the
+flight's own shapes, from 0.5 m/s over the ground until they are slower
+than 0.15 m/s, when they stand in the air again. Neither has been seen in
+a client.
 
 **Under the lower foot.** The platform stands midway between the ankles,
 at the height of the lower one less an ankle's height. A constraint cannot
@@ -405,7 +413,10 @@ computes.
 - **Locomotion** has the states and thresholds of VRChat's default controller.
   Standing and Crouching are 2D freeform directional blend trees on
   `VelocityX` / `VelocityZ` with each clip at the velocity it was baked for.
-  Prone is VRChat's tree of `proxy_*` clips. `Upright` switches between them
+  Prone is VRChat's tree of `proxy_*` clips. In a headset (`VRMode` 1)
+  Crouching is the crouch held still and Prone is lying still: down low
+  there the wearer is sitting or kneeling on a real floor, a thumbstick
+  shifts them a little, and they slide as they are. `Upright` switches between them
   (below 0.68 to crouch, below 0.41 to go prone, above 0.43 and 0.7 to come
   back). SmallHop and RestoreToHop play the rising shape, Short Fall the
   falling one, LongFall the long drop, QuickLand and HardLand the two
@@ -429,11 +440,24 @@ computes.
   proportion beyond them, up to 4×. Blend trees do not extrapolate; this is
   what keeps the feet on the ground in worlds that raise the speed limits.
 
-The airborne states carry the same `VRCAnimatorTrackingControl` settings as
-VRChat's default (hips and feet animated during a fall, everything during a
-long fall, tracking restored on the way out). Standing, Crouching and Prone
-carry none. If the avatar should keep its tracked limbs during falls, remove
-the `Track(...)` calls in `LocomotionControllers.BuildLocomotionLayer`.
+The airborne states carry the `VRCAnimatorTrackingControl` settings of
+VRChat's default (hips and feet animated during a fall, the hands too
+during a long fall, tracking restored on the way out) for all but the head,
+which stays tracked throughout. The default hands the head to animation for
+a long fall and for both landings. A headset's view stays where the wearer's
+head is, so a head that goes where a clip puts it leaves the view inside
+the neck and chest, for a second after every drop. Standing, Crouching and
+Prone carry none. If the avatar should keep its tracked limbs during falls,
+remove the `Track(...)` calls in `LocomotionControllers.BuildLocomotionLayer`.
+
+Three states are not the default's. Flying is entered by the flight's
+switch, or by travelling on a lifted play space with no stepladder (see
+Stepladder). Sitting plays `proxy_sit` while the stepladder's watch says the
+wearer is sitting on something real, which it can only say with trackers on
+the hips and feet: their legs are their own until a thumbstick moves them,
+when VRChat gives the legs to this layer, and they slide in a seat's pose
+instead of walking. And the standing and crouched gaits give way to
+standing still on the ladder.
 
 ### Additive controller
 
@@ -474,10 +498,12 @@ and feet do too; animated upper-body motion fights that.
 
 - Base picks its clip set with `VRMode`. On desktop it plays the full gaits.
   In VR it plays a second set baked with `GaitProfile.ForTrackedUpperBody()`:
-  the same footfalls, no arm swing, chest counter-rotation, lean, lag or
-  breathing, and half the pelvis rotation, sway and hip turn.
+  the same footfalls and the same hips, no arm swing, lean or breathing, and
+  half the chest's turn against the hips. (Until 2026-12-11 the hips had half
+  their motion and the chest none, to keep the body exactly under the head
+  and hands. Legs walked under a body that did not, and it read as stiff.)
 - Lean and Bank have one state per audience. Desktop (`VRMode` 0) gets the full
-  lean. Head and hands tracked (`VRMode` 1, `TrackingType` 3) gets 35% of it.
+  lean. Head and hands tracked (`VRMode` 1, `TrackingType` 3) gets 60% of it.
   Hips or feet tracked (`TrackingType` above 3) gets none.
 
 All states have Write Defaults on.
@@ -553,7 +579,8 @@ ranges the profile documents.
   the gaits follow from footfalls and the reach of the legs, these are poses
   with numbers chosen by eye on two rigs in the editor. Which air shape plays
   is decided by VRChat's default thresholds, so a jump shows the rising shape
-  until it is falling faster than 2 m/s. Lying prone is still VRChat's crawl.
+  until it is falling faster than 2 m/s. Lying prone at a desk is still
+  VRChat's crawl.
 - Changing style with the Walk style menu switches at once, with no fade, and
   the lean and bank are the first style's whichever is chosen.
 - Beyond the fastest baked speeds the cadence correction is exact straight

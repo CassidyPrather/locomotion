@@ -216,26 +216,30 @@ namespace Wirenook.Locomotion
 
         /// <summary>
         /// The same gait for a body whose head and hands are tracked. In VR
-        /// the head and hands follow the player, and IK bends the spine to
-        /// reach them, so animated chest twist, lean and arm swing only fight
-        /// the tracking; the legs and a calmer pelvis are what is left for the
-        /// animation to drive.
+        /// the head and hands follow the player and IK bends the spine to
+        /// reach them, so the arms' swing is the tracking's to give, and a
+        /// lean would pull the chest out from under the head.
+        ///
+        /// The hips keep the whole of their walk, and the chest half of its
+        /// turn against them. They were stilled by half and wholly, to keep
+        /// the body exactly under a head and hands that do not move with it;
+        /// what that left was legs walking under a body that did not, which
+        /// whoever watches reads as stiff, and they cannot see where the
+        /// wearer's head and hands really are. The spine takes up the
+        /// difference, as it does for a crouch.
         /// </summary>
         public GaitProfile ForTrackedUpperBody()
         {
             var tracked = Clone();
             tracked.ArmSwing = 0f;
-            tracked.SpineCounterRotation = 0f;
+            tracked.SpineCounterRotation *= 0.5f;
             tracked.ForwardLean = 0f;
-            tracked.UpperBodyLag = 0f;
             tracked.BreathDepth = 0f;
-            // The pelvis hangs from a head that does not move with it: keep
-            // enough motion to carry the legs, not enough to wag the torso.
-            tracked.PelvisYaw *= 0.5f;
-            tracked.PelvisList *= 0.5f;
-            tracked.PelvisSway *= 0.5f;
-            tracked.HipTurn *= 0.5f;
+            // Standing, nothing moves the legs, and a sway of the hips is all there is to see
+            // of the difference between them and the head.
             tracked.IdleSway *= 0.5f;
+            // With no lean to bring the hips over the foot, a run that bounces as high as the
+            // untracked one lifts the planted foot's leg past its reach, and the foot slides.
             tracked.RunBounce *= 0.6f;
             // Crouched, airborne or landing, the head is still where the
             // player's is: the legs fold under an upright body.

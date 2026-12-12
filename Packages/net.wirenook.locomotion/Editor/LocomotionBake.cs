@@ -82,9 +82,9 @@ namespace Wirenook.Locomotion.Editor
         /// <summary>
         /// How much of the full lean a body with tracked head and hands gets.
         /// The chest hangs between a pelvis the animation moves and a head it
-        /// cannot, so only a hint survives without bending the spine oddly.
+        /// cannot, so not all of it survives without bending the spine oddly.
         /// </summary>
-        public const float TrackedLeanShare = 0.35f;
+        public const float TrackedLeanShare = 0.6f;
 
         // Velocities baked for travel ahead, behind and to the right, in m/s.
         // Leftward travel is the same clips mirrored half a cycle later, which

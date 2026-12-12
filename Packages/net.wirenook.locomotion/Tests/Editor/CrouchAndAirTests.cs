@@ -126,7 +126,9 @@ namespace Wirenook.Locomotion.Tests
             for (int i = 0; i < 40; i++)
             {
                 AreClose(Quaternion.Identity, idle.Evaluate(i / 40f).ChestRotation, 0.02f, "idle chest stays square");
-                AreClose(Quaternion.Identity, walk.Evaluate(i / 40f).ChestRotation, 0.02f, "walking chest stays square");
+                // Walking, the chest turns against the hips as it does upright, and does not tip.
+                var up = Rot.Apply(walk.Evaluate(i / 40f).ChestRotation, Vector3.UnitY);
+                Assert.Less(MathF.Abs(up.Z), 0.02f, "walking chest tips forward or back");
             }
         }
 

@@ -50,6 +50,7 @@ namespace Wirenook.Locomotion.Editor
             verifier.PostureFollowsUpright();
             verifier.JumpingAndFallingFollowTheDefaultController();
             verifier.FlyingIsOneState();
+            verifier.LiftedAndSittingDoNotWalk();
             verifier.InertiaIsFrameRateIndependent();
             verifier.LeanFollowsAccelerationAndSettles();
             verifier.BankFollowsTurns();
@@ -68,6 +69,7 @@ namespace Wirenook.Locomotion.Editor
             verifier.PostureFollowsUpright();
             verifier.JumpingAndFallingFollowTheDefaultController();
             verifier.FlyingIsOneState();
+            verifier.LiftedAndSittingDoNotWalk();
             report = verifier._report.ToString();
             return verifier._passed;
         }
@@ -204,8 +206,9 @@ namespace Wirenook.Locomotion.Editor
 
         /// <summary>
         /// Below VRChat's crouching threshold the tree must play the crouched
-        /// gait baked for the velocity, low and with the knees bent, for both
-        /// audiences and mirrored.
+        /// gait baked for the velocity, low and with the knees bent, mirrored
+        /// included; and in a headset the crouch held still whatever the
+        /// velocity, with the feet where they stand.
         /// </summary>
         private void CrouchingPlaysItsOwnGait()
         {
@@ -214,7 +217,7 @@ namespace Wirenook.Locomotion.Editor
                 (0f, 1.25f, false), (0f, -1.25f, false), (-1.25f, 0f, false), (1.25f, 1.25f, false), (0f, 2f, true),
                 (-1.25f, -1.25f, true),
             };
-            float worst = 0f, highest = 0f;
+            float worst = 0f, highest = 0f, slid = 0f;
             float standing = _bake.Body.AnkleHeight + _bake.Body.LegLength;
             foreach (var (right, forward, tracked) in cases)
             {
@@ -225,22 +228,33 @@ namespace Wirenook.Locomotion.Editor
                 var cycle = new GaitCycle(style, _bake.Body, GaitRequest.FromVelocity(right, forward), crouched: true);
                 // Long enough for the half-second fade from standing to finish.
                 simulator.Run(1.5f, Frame);
+                Vector3 leftAt = _rig.Ankle(Side.Left), rightAt = _rig.Ankle(Side.Right);
                 for (int i = 0; i < 90; i++)
                 {
                     simulator.Step(Frame);
                     float phase = simulator.Base.GetCurrentAnimatorStateInfo(0).normalizedTime;
-                    var expected = _rig.Fit(cycle.Evaluate(phase), _bake.Body);
-                    worst = Mathf.Max(worst, (_rig.Ankle(Side.Left) - expected.LeftFoot.Ankle.ToUnity()).magnitude);
-                    worst = Mathf.Max(worst, (_rig.Ankle(Side.Right) - expected.RightFoot.Ankle.ToUnity()).magnitude);
+                    if (tracked)
+                    {
+                        // Sliding as they are: neither foot takes a step.
+                        slid = Mathf.Max(slid, (_rig.Ankle(Side.Left) - leftAt).magnitude);
+                        slid = Mathf.Max(slid, (_rig.Ankle(Side.Right) - rightAt).magnitude);
+                    }
+                    else
+                    {
+                        var expected = _rig.Fit(cycle.Evaluate(phase), _bake.Body);
+                        worst = Mathf.Max(worst, (_rig.Ankle(Side.Left) - expected.LeftFoot.Ankle.ToUnity()).magnitude);
+                        worst = Mathf.Max(worst, (_rig.Ankle(Side.Right) - expected.RightFoot.Ankle.ToUnity()).magnitude);
+                    }
+
                     float hips = 0.5f * (_rig.RootPosition(HumanBodyBones.LeftUpperLeg).y + _rig.RootPosition(HumanBodyBones.RightUpperLeg).y);
                     highest = Mathf.Max(highest, hips / (standing * _rig.Measured.LegLength / _bake.Body.LegLength));
                 }
             }
 
-            Check("crouching plays the baked crouched gait at its own velocity, low on bent legs",
-                worst <= BakeVerifier.AnkleTolerance && highest < 0.8f,
-                "worst ankle error " + Millimetres(worst) + " over " + cases.Length + " velocities; hips at most " +
-                highest.ToString("P0") + " of standing height");
+            Check("crouching plays the baked crouched gait at its own velocity, low on bent legs; in a headset it holds the crouch and slides",
+                worst <= BakeVerifier.AnkleTolerance && highest < 0.8f && slid <= 0.02f,
+                "worst ankle error " + Millimetres(worst) + " over " + cases.Count(item => !item.tracked) + " velocities; hips at most " +
+                highest.ToString("P0") + " of standing height; in a headset the feet move " + Millimetres(slid));
         }
 
         /// <summary>
@@ -463,6 +477,88 @@ namespace Wirenook.Locomotion.Editor
             Check("with flight on, one state flies: off the ground, tipped ahead at a run", passed && lifted && tipped,
                 seen + "; ankles " + ((hoverAnkle - standingAnkle) * 100f).ToString("F1") + " cm up, head " +
                 ((aheadHead - hoverHead) * 100f).ToString("F1") + " cm ahead at 4 m/s");
+        }
+
+        /// <summary>
+        /// What the stepladder's bits change. Up on a play space with the
+        /// ladder out, a thumbstick moves the ladder and the wearer stands
+        /// on it; with the ladder put away they fly for as long as they
+        /// travel; and sitting on something real, they keep a seat's pose
+        /// however they are moved. Back on the ground and standing, they
+        /// walk as before.
+        /// </summary>
+        private void LiftedAndSittingDoNotWalk()
+        {
+            var names = _base.layers[0].stateMachine.states.Select(state => state.state.name).ToList();
+            bool flies = names.Contains("Flying");
+            var seen = new StringBuilder();
+            bool passed = true;
+            void Expect(LayerStackSimulator simulator, float seconds, string state)
+            {
+                simulator.Run(seconds, Frame);
+                bool there = simulator.IsInState(simulator.Base, 0, state);
+                passed &= there;
+                seen.Append(" " + state + (there ? "" : "(!)"));
+            }
+
+            // How far the left ankle gets from where it is, over a second.
+            float Travel(LayerStackSimulator simulator)
+            {
+                var from = _rig.Ankle(Side.Left);
+                float most = 0f;
+                for (int i = 0; i < 60; i++)
+                {
+                    simulator.Step(Frame);
+                    most = Mathf.Max(most, (_rig.Ankle(Side.Left) - from).magnitude);
+                }
+
+                return most;
+            }
+
+            float onLadder, onGround, hips, standingHips;
+            using (var simulator = Start(false))
+            {
+                simulator.Run(0.5f, Frame);
+                standingHips = _rig.RootPosition(HumanBodyBones.Hips).y;
+                simulator.Set(LocomotionControllers.Lifted, 1f);
+                simulator.Set(LocomotionControllers.Ladder, 1f);
+                Move(simulator, 0f, 2f);
+                Expect(simulator, 1f, "Standing");
+                onLadder = Travel(simulator);
+                if (flies)
+                {
+                    simulator.Set(LocomotionControllers.Ladder, 0f);
+                    Expect(simulator, 0.6f, "Flying");
+                    Move(simulator, 0f, 0f);
+                    Expect(simulator, 0.6f, "Standing");
+                    Move(simulator, -2f, 0f);
+                    Expect(simulator, 0.6f, "Flying");
+                    simulator.Set(LocomotionControllers.Ladder, 1f);
+                    Expect(simulator, 0.6f, "Standing");
+                    simulator.Set(LocomotionControllers.Ladder, 0f);
+                    Expect(simulator, 0.6f, "Flying");
+                }
+
+                simulator.Set(LocomotionControllers.Lifted, 0f);
+                Move(simulator, 0f, 2f);
+                Expect(simulator, 1f, "Standing");
+                onGround = Travel(simulator);
+                simulator.Set(LocomotionControllers.Sat, 1f);
+                Expect(simulator, 1f, "Sitting");
+                hips = _rig.RootPosition(HumanBodyBones.Hips).y;
+                float sitting = Travel(simulator);
+                passed &= sitting <= 0.02f;
+                simulator.Set(LocomotionControllers.Sat, 0f);
+                Expect(simulator, 0.6f, "Standing");
+            }
+
+            // Only the generated gaits stand still on the ladder; the default's are its own,
+            // and are the SDK's stand-in clips, which move nothing here.
+            bool still = _bake == null || (onLadder <= 0.02f && onGround > 0.05f);
+            Check("on the ladder nothing walks, without it travel is flight, and sitting keeps its seat",
+                passed && still && hips < 0.9f * standingHips,
+                seen + "; at 2 m/s an ankle travels " + Millimetres(onLadder) + " on the ladder and " + Millimetres(onGround) +
+                " on the ground; sitting, the hips are at " + (hips / standingHips).ToString("P0") + " of standing height");
         }
 
         private void JumpingAndFallingFollowTheDefaultController()
