@@ -212,6 +212,36 @@ namespace Wirenook.Locomotion
         /// <summary>Forward speed at which banking reaches full strength. Metres per second, 1 to 8.</summary>
         public float TurnBankSpeed = 4f;
 
+        // ---- Follow-through (read by the controller generator) --------------
+
+        /// <summary>
+        /// How far the head turns ahead of the body into a turn taken at
+        /// <see cref="TurnBankRate"/>: it looks where it is going. Degrees, 0 to 30.
+        /// </summary>
+        public float TurnLookAhead = 14f;
+
+        /// <summary>How far the chest turns ahead of the body into the same turn. Degrees, 0 to 15.</summary>
+        public float TurnChestLead = 5f;
+
+        /// <summary>
+        /// How far the hips trail the body in the same turn. They come round
+        /// after it, and after it stops they are still coming. Degrees, 0 to 15.
+        /// </summary>
+        public float TurnHipsLag = 7f;
+
+        /// <summary>
+        /// How long the head takes to follow a change of turn. Shorter than
+        /// <see cref="InertiaTime"/>, which the chest takes, so that a turn
+        /// starts at the head. Seconds, 0.05 to 0.3.
+        /// </summary>
+        public float HeadFollowTime = 0.12f;
+
+        /// <summary>
+        /// How long the hips take to follow a change of turn. Longer than
+        /// <see cref="InertiaTime"/>, so that a turn ends at the hips. Seconds, 0.3 to 1.
+        /// </summary>
+        public float HipsFollowTime = 0.5f;
+
         public GaitProfile Clone() => (GaitProfile)MemberwiseClone();
 
         /// <summary>
@@ -245,6 +275,8 @@ namespace Wirenook.Locomotion
             // player's is: the legs fold under an upright body.
             tracked.CrouchLean = 0f;
             tracked.AirReach = 0f;
+            // The head is the wearer's own, and already looks where they are turning.
+            tracked.TurnLookAhead = 0f;
             return tracked;
         }
     }

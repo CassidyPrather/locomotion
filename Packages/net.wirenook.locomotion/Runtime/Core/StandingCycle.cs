@@ -144,6 +144,28 @@ namespace Wirenook.Locomotion
             return pose;
         }
 
+        /// <summary>
+        /// Standing with the head, the chest and the hips each turned about
+        /// the vertical, in radians to the right of the root; each is
+        /// turned in root space, so turning the chest leaves the head
+        /// looking where it was and turning the hips leaves the chest. The
+        /// feet stay where they stand. These are the poses of the
+        /// follow-through into a turn, each played on its own timing.
+        /// </summary>
+        public static GaitPose Turned(GaitProfile profile, BodyProportions body, float head, float chest, float hips)
+        {
+            var pose = Stand(profile, body, 0f, 0f);
+            pose.PelvisRotation = Rot.Yaw(hips);
+            var pelvis = pose.PelvisPosition;
+            pelvis.Y = LegReach.MaxPelvisHeight(body, new Vector3(pelvis.X, 0f, pelvis.Z), pose.PelvisRotation,
+                           pose.LeftFoot.Ankle, pose.RightFoot.Ankle)
+                       - profile.Crouch * profile.Weight * body.LegLength;
+            pose.PelvisPosition = pelvis;
+            pose.ChestRotation = Rot.Yaw(chest);
+            pose.HeadRotation = Rot.Yaw(head);
+            return pose;
+        }
+
         private static FootPose PlantedFoot(GaitProfile profile, BodyProportions body, Side side, float halfStance)
         {
             var heading = Rot.Yaw((int)side * profile.ToeOut * Rot.Deg);

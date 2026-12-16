@@ -54,6 +54,8 @@ namespace Wirenook.Locomotion.Editor
             verifier.InertiaIsFrameRateIndependent();
             verifier.LeanFollowsAccelerationAndSettles();
             verifier.BankFollowsTurns();
+            verifier.FeetTurnWithTheBody();
+            verifier.FollowThroughRunsHeadChestHips();
             report = (verifier._passed ? "PASS" : "FAIL") + ": controllers\n" + verifier._report;
             return verifier._passed;
         }
@@ -714,9 +716,17 @@ namespace Wirenook.Locomotion.Editor
 
         private void BankFollowsTurns()
         {
-            float MeanPelvisX(float turnRate, float forward)
+            float MeanPelvisX(float turnRate, float forward, bool bank = true)
             {
                 using var simulator = Start();
+                // The bank alone: the follow-through turns the hips as well, which moves the
+                // hip bone a few millimetres round the body's centre.
+                for (int i = 0; i < simulator.Additive.GetLayerCount(); i++)
+                {
+                    string layer = simulator.Additive.GetLayerName(i);
+                    if (layer.StartsWith("Follow") || (!bank && layer == "Bank")) simulator.Additive.SetLayerWeight(i, 0f);
+                }
+
                 Move(simulator, 0f, forward);
                 simulator.Set(LocomotionControllers.AngularY, turnRate);
                 simulator.Run(3f, Frame);
@@ -739,13 +749,128 @@ namespace Wirenook.Locomotion.Editor
             float right = MeanPelvisX(profile.TurnBankRate, profile.TurnBankSpeed);
             float left = MeanPelvisX(-profile.TurnBankRate, profile.TurnBankSpeed);
             float halfRate = MeanPelvisX(0.5f * profile.TurnBankRate, profile.TurnBankSpeed);
-            float standing = MeanPelvisX(profile.TurnBankRate, 0f) - MeanPelvisX(0f, 0f);
+            // Standing still a turn is steps on the spot, which the Base layer takes and the
+            // bank has to leave alone.
+            float standing = MeanPelvisX(profile.TurnBankRate, 0f) - MeanPelvisX(profile.TurnBankRate, 0f, bank: false);
             Check("turning while moving banks into the turn, in proportion, and not at a standstill",
                 Mathf.Abs(right - expected) <= 0.3f * expected && Mathf.Abs(left + expected) <= 0.3f * expected &&
                 Mathf.Abs(halfRate - 0.5f * expected) <= 0.3f * expected && Mathf.Abs(standing) <= 0.003f,
                 "pelvis shift at full turn rate: right " + Millimetres(right) + ", left " + Millimetres(left) +
                 " (expected ±" + Millimetres(expected) + "), half rate " + Millimetres(halfRate) +
                 ", standing still " + Millimetres(standing));
+        }
+
+        /// <summary>A bone's turn about the vertical, in degrees to the right, from one rotation to another.</summary>
+        private static float YawBetween(Quaternion from, Quaternion to)
+        {
+            var ahead = (to * Quaternion.Inverse(from)) * Vector3.forward;
+            return Mathf.Atan2(ahead.x, ahead.z) * Mathf.Rad2Deg;
+        }
+
+        private float FootHeading(Side side)
+        {
+            var along = _rig.Ball(side) - _rig.Heel(side);
+            return Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>
+        /// How fast a planted foot turns in root space, in degrees per second,
+        /// over two seconds of a steady turn. A foot that stays put on the
+        /// ground turns against the body exactly as fast as the body turns.
+        /// </summary>
+        private float PlantedFootTurn(float turnRate, float forward, float trackingType)
+        {
+            using var simulator = Start(vrMode: trackingType > 3f ? 1f : 0f, trackingType: trackingType);
+            Move(simulator, 0f, forward);
+            simulator.Set(LocomotionControllers.AngularY, LocomotionControllers.AngularYRight * turnRate);
+            simulator.Run(3f, Frame);
+            float turned = 0f, time = 0f;
+            bool wasDown = false;
+            float last = 0f;
+            for (int i = 0; i < 120; i++)
+            {
+                simulator.Step(Frame);
+                float heading = FootHeading(Side.Left);
+                bool down = _rig.LowestSoleHeight(Side.Left) < 0.004f;
+                if (down && wasDown)
+                {
+                    turned += Mathf.DeltaAngle(last, heading);
+                    time += Frame;
+                }
+
+                wasDown = down;
+                last = heading;
+            }
+
+            return time > 0f ? turned / time : 0f;
+        }
+
+        private void FeetTurnWithTheBody()
+        {
+            float rate = LocomotionBake.TurnRate;
+            float right = PlantedFootTurn(rate, 2f, 3f);
+            float left = PlantedFootTurn(-rate, 2f, 3f);
+            float straight = PlantedFootTurn(0f, 2f, 3f);
+            float onTheSpot = PlantedFootTurn(rate, 0f, 3f);
+            float fullBody = PlantedFootTurn(rate, 2f, 6f);
+            Check("planted feet turn round as the body turns, both ways and on the spot, and not with a body tracked",
+                Mathf.Abs(right + rate) <= 0.25f * rate && Mathf.Abs(left - rate) <= 0.25f * rate &&
+                Mathf.Abs(straight) <= 3f && Mathf.Abs(onTheSpot + rate) <= 0.35f * rate && Mathf.Abs(fullBody) <= 3f,
+                "a planted foot turns at " + right.ToString("F0") + " deg/s turning right at " + rate.ToString("F0") +
+                " deg/s (expected " + (-rate).ToString("F0") + "), " + left.ToString("F0") + " turning left, " +
+                straight.ToString("F1") + " going straight, " + onTheSpot.ToString("F0") + " on the spot, " +
+                fullBody.ToString("F1") + " with a body tracked");
+        }
+
+        /// <summary>
+        /// After a turn starts, how long each of the head, the chest and the
+        /// hips take to get halfway to where they settle, and where that is,
+        /// in degrees to the right of where the Base layer alone puts them.
+        /// </summary>
+        private void FollowThroughRunsHeadChestHips()
+        {
+            var bones = new[] { HumanBodyBones.Head, HumanBodyBones.Chest, HumanBodyBones.Hips };
+            const int frames = 150;
+            List<Quaternion[]> Record(bool withAdditive)
+            {
+                using var simulator = Start(withAdditive);
+                simulator.Run(1f, Frame);
+                simulator.Set(LocomotionControllers.AngularY, LocomotionControllers.AngularYRight * _bake.Profile.TurnBankRate);
+                var rotations = new List<Quaternion[]>();
+                for (int i = 0; i < frames; i++)
+                {
+                    simulator.Step(Frame);
+                    rotations.Add(bones.Select(bone => (_rig.Animator.GetBoneTransform(bone) ?? _rig.Animator.GetBoneTransform(HumanBodyBones.Spine)).rotation).ToArray());
+                }
+
+                return rotations;
+            }
+
+            var with = Record(true);
+            var without = Record(false);
+            var detail = new List<string>();
+            var halfway = new float[bones.Length];
+            var settled = new float[bones.Length];
+            for (int b = 0; b < bones.Length; b++)
+            {
+                settled[b] = YawBetween(without[frames - 1][b], with[frames - 1][b]);
+                halfway[b] = float.PositiveInfinity;
+                for (int i = 0; i < frames; i++)
+                {
+                    float offset = YawBetween(without[i][b], with[i][b]);
+                    if (Mathf.Abs(offset) >= 0.5f * Mathf.Abs(settled[b]))
+                    {
+                        halfway[b] = (i + 1) * Frame;
+                        break;
+                    }
+                }
+
+                detail.Add(bones[b] + " " + settled[b].ToString("F1") + " deg, halfway in " + halfway[b].ToString("F2") + " s");
+            }
+
+            Check("a turn starts at the head and ends at the hips, the head and chest into it and the hips trailing",
+                settled[0] > 2f && settled[1] > 0.5f && settled[2] < -1f && halfway[0] < halfway[1] && halfway[1] < halfway[2],
+                string.Join("; ", detail));
         }
     }
 }

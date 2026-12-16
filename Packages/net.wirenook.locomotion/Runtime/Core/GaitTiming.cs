@@ -25,19 +25,31 @@ namespace Wirenook.Locomotion
         /// </summary>
         public readonly Vector2 Direction;
 
-        public GaitRequest(float speed, Vector2 direction)
+        /// <summary>
+        /// How fast the body turns while it goes, in radians per second,
+        /// positive turning right (clockwise seen from above). The turn is
+        /// steady: the root keeps its velocity in its own frame while that
+        /// frame turns, so the path is an arc, and at no speed a turn on the spot.
+        /// </summary>
+        public readonly float TurnRate;
+
+        public GaitRequest(float speed, Vector2 direction, float turnRate = 0f)
         {
             Speed = MathF.Max(speed, 0f);
             float length = direction.Length();
             Direction = length > 1e-6f ? direction / length : Vector2.UnitY;
+            TurnRate = turnRate;
         }
 
-        /// <summary>A request from velocity components in metres per second, as VRChat reports them.</summary>
-        public static GaitRequest FromVelocity(float right, float forward)
+        /// <summary>A request from velocity components in metres per second, as VRChat reports them, and a turn in degrees per second.</summary>
+        public static GaitRequest FromVelocity(float right, float forward, float turnDegreesPerSecond = 0f)
         {
             var velocity = new Vector2(right, forward);
-            return new GaitRequest(velocity.Length(), velocity);
+            return new GaitRequest(velocity.Length(), velocity, turnDegreesPerSecond * Rot.Deg);
         }
+
+        /// <summary>The same request turning the other way and travelling the other way across: its mirror image.</summary>
+        public GaitRequest Mirrored() => new GaitRequest(Speed, new Vector2(-Direction.X, Direction.Y), -TurnRate);
 
         /// <summary>Root velocity in metres per second.</summary>
         public Vector3 Velocity => new Vector3(Direction.X, 0f, Direction.Y) * Speed;
@@ -61,6 +73,14 @@ namespace Wirenook.Locomotion
 
         // Stance cannot carry the foot further than the leg can span.
         private const float MaxStanceTravel = 1.3f;
+
+        /// <summary>
+        /// The most the body turns in one cycle (two steps), radians. A slow
+        /// walk or a turn on the spot would otherwise keep a foot down while
+        /// the body swung a right angle round it; people turning step more
+        /// often instead, about forty degrees to a step.
+        /// </summary>
+        public const float MaxTurnPerCycle = 80f * Rot.Deg;
 
         public readonly GaitRegime Regime;
 
@@ -121,6 +141,8 @@ namespace Wirenook.Locomotion
             // The cadence comes from the clamped speed; the stride is then
             // whatever keeps the feet from sliding at the real one.
             float duration = stride / (cadenceSpeed * speedUnit);
+            float turn = MathF.Abs(request.TurnRate);
+            if (turn > 1e-4f) duration = MathF.Min(duration, MaxTurnPerCycle / turn);
             return new GaitTiming(regime, request.Speed * duration, duration, duty, dimensionless);
         }
 

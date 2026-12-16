@@ -18,6 +18,16 @@ namespace Wirenook.Locomotion
     /// The same cycle walks crouched: the pelvis is carried lower and more
     /// level, the hips go back and the chest forward over the knees, and
     /// the steps shorten (see <see cref="Crouching"/>).
+    ///
+    /// And it turns (<see cref="GaitRequest.TurnRate"/>). A steady turn is
+    /// a cycle like any other, seen from the root, which turns with the
+    /// body: a planted foot, still on the ground, goes round the centre of
+    /// the turn in root space while the root goes round it in the world.
+    /// That one rule makes the step on the inside of the turn shorter and
+    /// the one on the outside longer, sets each foot down turned into the
+    /// arc and lifts it turned out of it, and with no speed at all is small
+    /// steps round on the spot. A swinging foot goes from rest to rest over
+    /// the ground, carried round with the root.
     /// </summary>
     public sealed class GaitCycle : IPoseCycle
     {
@@ -54,6 +64,8 @@ namespace Wirenook.Locomotion
         private readonly float[] _reachCos = new float[HeightHarmonics + 1];
         private readonly float[] _reachSin = new float[HeightHarmonics + 1];
         private readonly float _top;
+        private readonly float _omega;
+        private readonly Vector3 _velocity;
 
         public GaitRequest Request { get; }
 
@@ -96,6 +108,8 @@ namespace Wirenook.Locomotion
             float fullGait = MathF.Min(Timing.DimensionlessSpeed / ReferenceSpeed, 1f);
 
             _travel = new Vector3(request.Direction.X, 0f, request.Direction.Y);
+            _velocity = request.Velocity;
+            _omega = request.TurnRate;
 
             // Each foot keeps to its own track, a line parallel to the travel
             // direction, so the feet can never collide whatever the heading.
@@ -335,23 +349,27 @@ namespace Wirenook.Locomotion
             float phase = side == Side.Left ? cyclePhase : Shaping.Wrap01(cyclePhase + 0.5f);
             float duty = Timing.DutyFactor;
             float stride = Timing.StrideLength;
-            float yaw = _turn + (int)side * (_profile.ToeOut + (_crouched ? Crouching.KneesOut : 0f)) * Rot.Deg;
-            var heading = Rot.Yaw(yaw);
+            float stance = Timing.StanceDuration;
+            float baseYaw = _turn + (int)side * (_profile.ToeOut + (_crouched ? Crouching.KneesOut : 0f)) * Rot.Deg;
             float pitch = FootPitch(phase);
             var track = _trackNormal * ((int)side * _trackHalfWidth) + Vector3.UnitY * _body.AnkleHeight;
-
-            var pose = new FootPose
-            {
-                Rotation = heading * Rot.Pitch(pitch),
-                KneeDirection = Rot.Apply(heading, Vector3.UnitZ),
-            };
+            // Where the flat-footed ankle is at the middle of stance. Time is
+            // counted from that moment while the foot is down, and the ground
+            // it stands on is the root's frame then.
+            var middle = track + _travel * (_strikeAhead - 0.5f * stride * duty);
+            var pose = new FootPose();
 
             if (phase < duty)
             {
-                // Planted. The flat-footed ankle position moves back at ground
-                // speed; while the foot rolls on its heel or its ball, that
-                // point is what stays on the ground and the ankle arcs over it.
-                var flat = track + _travel * (_strikeAhead - stride * phase);
+                // Planted. The flat-footed ankle position goes by with the
+                // ground (back at ground speed, and round the turn's centre);
+                // while the foot rolls on its heel or its ball, that point is
+                // what stays on the ground and the ankle arcs over it.
+                float t = (phase - 0.5f * duty) * Duration;
+                var heading = Rot.Yaw(baseYaw - _omega * t);
+                pose.Rotation = heading * Rot.Pitch(pitch);
+                pose.KneeDirection = Rot.Apply(heading, Vector3.UnitZ);
+                var flat = ToRoot(middle, t);
                 if (MathF.Abs(pitch) < 1e-5f)
                 {
                     pose.Ankle = flat;
@@ -377,17 +395,26 @@ namespace Wirenook.Locomotion
             // the ground the ankle's motion joins the roll on either side
             // without a jump in speed.
             float swing = (phase - duty) / (1f - duty);
+            float swingTime = (1f - duty) * Duration;
+            float since = swing * swingTime;
+            float liftYaw = baseYaw - 0.5f * _omega * stance;
+            float strikeYaw = baseYaw + 0.5f * _omega * stance;
             var liftPivot = _foot.Ball;
             var strikePivot = _strikePitch < 0f ? _foot.Heel : _foot.Ball;
-            var from = track + _travel * (_strikeAhead - stride * duty) + Rot.Apply(heading, liftPivot);
-            var to = track + _travel * _strikeAhead + Rot.Apply(heading, strikePivot);
+            var from = ToRoot(middle, 0.5f * stance) + Rot.Apply(Rot.Yaw(liftYaw), liftPivot);
+            var to = ToRoot(middle, -0.5f * stance) + Rot.Apply(Rot.Yaw(strikeYaw), strikePivot);
             float progress = Shaping.Glide(swing);
 
-            // Over the ground the point goes from rest to rest, covering one
-            // stride; seen from the moving root that is the same path minus
-            // the root's own advance.
-            var carriedPoint = from + (to - from) * progress + _travel * (stride * (1f - duty) * (progress - swing));
+            // Over the ground the point goes from rest to rest: from where it
+            // left to where it will land, both on the ground as the root stood
+            // at lift-off, and seen from the root as it moves and turns since.
+            var landing = ToWorld(to, swingTime);
+            var carriedPoint = ToRoot(from + (landing - from) * progress, since);
             var reference = Vector3.Lerp(liftPivot, strikePivot, Shaping.Smooth(swing));
+            // The foot turns over the ground from how it left to how it will land.
+            float yaw = liftYaw + (strikeYaw + _omega * swingTime - liftYaw) * Shaping.Smooth(swing) - _omega * since;
+            var turned = Rot.Yaw(yaw);
+            pose.KneeDirection = Rot.Apply(turned, Vector3.UnitZ);
 
             // Toes relax after leaving, and flatten again for a ball-first landing.
             float toeHold = 1f - Shaping.Smooth(swing / 0.35f);
@@ -403,10 +430,65 @@ namespace Wirenook.Locomotion
                          - _foot.LowestBelow(reference, pitch, pose.ToeBend);
             carriedPoint.Y = lift;
 
+            pose.Rotation = turned * Rot.Pitch(pitch);
             pose.Ankle = carriedPoint - Rot.Apply(pose.Rotation, reference);
             pose.Contact = FootContact.None;
             pose.ContactPoint = carriedPoint;
             return pose;
+        }
+
+        /// <summary>
+        /// Where a point that stands still on the ground is, seen from the
+        /// root <paramref name="seconds"/> later, given where it was seen
+        /// from the root at the start. The root goes at its velocity in its
+        /// own frame and turns at the turn rate, so the point goes back at
+        /// ground speed and round the centre of the turn.
+        /// </summary>
+        private Vector3 ToRoot(Vector3 ground, float seconds)
+        {
+            float angle = -_omega * seconds;
+            return Rot.Apply(Rot.Yaw(angle), ground) + Passed(angle, seconds);
+        }
+
+        /// <summary>
+        /// Where a point seen from the root <paramref name="seconds"/> into
+        /// the cycle is on the ground, in the root's frame as it stood at the
+        /// start: the root having gone its velocity and turned at the turn
+        /// rate since. A point that stays put on the ground gives the same
+        /// answer at every time. The inverse of <see cref="ToRoot"/>.
+        /// </summary>
+        public Vector3 OnTheGround(Vector3 seen, float seconds) => ToWorld(seen, seconds);
+
+        private Vector3 ToWorld(Vector3 seen, float seconds)
+        {
+            float angle = -_omega * seconds;
+            return Rot.Apply(Rot.Yaw(-angle), seen - Passed(angle, seconds));
+        }
+
+        /// <summary>
+        /// How far the ground under the root has gone by in root space, apart
+        /// from turning: the root's travel round the arc, turned into its own
+        /// frame. Written with sin(a)/a and (cos(a) - 1)/a so that it holds
+        /// all the way down to no turn at all, where it is minus the velocity
+        /// times the time.
+        /// </summary>
+        private Vector3 Passed(float angle, float seconds)
+        {
+            float sinc, cosc;
+            if (MathF.Abs(angle) < 1e-3f)
+            {
+                float square = angle * angle;
+                sinc = 1f - square / 6f;
+                cosc = -0.5f * angle + angle * square / 24f;
+            }
+            else
+            {
+                sinc = MathF.Sin(angle) / angle;
+                cosc = (MathF.Cos(angle) - 1f) / angle;
+            }
+
+            float right = _velocity.X, ahead = _velocity.Z;
+            return seconds * new Vector3(ahead * cosc - right * sinc, 0f, -ahead * sinc - right * cosc);
         }
 
         /// <summary>

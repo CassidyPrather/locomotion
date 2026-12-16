@@ -3,7 +3,9 @@
 Procedural walking and running for VRChat avatars. A parametric model of a
 biped's gait is baked into humanoid animation clips, and two generated animator
 controllers replace VRChat's default locomotion with them: the Base layer plays
-the gaits, the Additive layer leans the body into acceleration and turns. The
+the gaits, turning the feet round with the body as it turns, and the Additive
+layer leans the body into acceleration and turns, the head first and the hips
+last. The
 same model crouches, and gives the body a shape for jumping, falling and
 landing, so that only lying prone is left to VRChat's own animation.
 
@@ -243,6 +245,21 @@ the left foot landing; the right foot runs half a cycle behind.
 - **Upper body.** The chest counter-rotates against the pelvis and leans with
   speed; the head keeps its heading; arms swing against the legs. All of it runs
   `UpperBodyLag` behind the pelvis.
+- **Turning** (`GaitRequest.TurnRate`). A steady turn is a cycle like any other
+  seen from the root, which turns with the body: the root keeps its velocity in
+  its own frame while that frame turns, so it goes round an arc. A planted foot
+  stays put on the ground, which from the root means it goes round the centre
+  of the turn while the body goes round it in the world. That one rule makes
+  the step on the inside of the turn shorter and the one on the outside longer,
+  in proportion to their distance from the centre, sets each foot down turned
+  into the arc and lifts it turned out of it, half a stance's turn either way.
+  A swinging foot goes from rest to rest over the ground, from where it left
+  to where it will land, carried round with the root. With no speed the same
+  rule is small steps round on the spot. A slow walk or a turn on the spot
+  would otherwise keep a foot down while the body swung a right angle round
+  it; people step more often instead, so a cycle turns at most 80° (about 40°
+  a step), and the cycle shortens to keep to that. Without a turn the cycle is
+  exactly the straight one.
 - **Legs.** `TwoBoneIk` places the knee analytically from hip, ankle and a pole
   direction, and clamps unreachable targets to the nearest reachable point.
 
@@ -315,6 +332,11 @@ body length, so a profile carries over between body sizes.
 | `TurnBank` | degrees | 0 to 15 | 6 | Bank at `TurnBankRate` while moving at `TurnBankSpeed` or faster. |
 | `TurnBankRate` | degrees per second | 60 to 360 | 180 | Turn rate that gives the full bank. |
 | `TurnBankSpeed` | m/s | 1 to 8 | 4 | Forward speed at which banking reaches full strength. |
+| `TurnLookAhead` | degrees | 0 to 30 | 14 | How far the head turns ahead of the body into a turn at `TurnBankRate`. None with head and hands tracked. |
+| `TurnChestLead` | degrees | 0 to 15 | 5 | How far the chest turns ahead of the body into the same turn. |
+| `TurnHipsLag` | degrees | 0 to 15 | 7 | How far the hips trail the body in the same turn. |
+| `HeadFollowTime` | seconds | 0.05 to 0.3 | 0.12 | How long the head takes to follow a change of turn. The chest takes `InertiaTime`. |
+| `HipsFollowTime` | seconds | 0.3 to 1 | 0.5 | How long the hips take to follow a change of turn. |
 
 The asset also holds **Measure Body**. When on, leg length, thigh share, hip
 width, foot length and ankle height are measured from the rig's T-pose. When
@@ -385,11 +407,23 @@ Clips, each baked twice (see [VR](#vr)):
   right and the diagonals (1.25, 1.25) and (1.25, -1.25), and 2 m/s forward;
 - three loops for the air (rising, falling, a long drop) and two landings
   that play once;
-- seven standing poses for the lean: neutral, forward, back, left, right, bank
-  left, bank right.
+- turning right at 90°/s at 0.7, 2, 3, 4 and 6 m/s forward, and (on the
+  desktop set only) on the spot;
+- ten standing poses for the lean: neutral, forward, back, left, right, bank
+  left, bank right, and the follow-through into a turn to the right of the
+  head, the chest and the hips, each on its own.
 
-The clips are stored inside the two generated controllers, about 16 MB of text
-between them.
+That is 129 clips, eleven of them the turning gaits. The clips are stored
+inside the two generated controllers, about 21 MB of text between them.
+
+Only going ahead turns its feet. The backward and sideways samples are used
+as they are in a turn, which makes a turn while strafing look like a strafe;
+the samples ahead are the ones a turn is taken at, and leaving the rest out
+keeps the cost to eleven clips a style. Turning left is turning right mirrored
+and played half a cycle later, as leftward travel is. A wearer in a headset
+who turns round where they stand is turned by their own body, and VRChat steps
+the avatar's feet round for them, so the tracked set has no turn on the spot:
+its idle stays still.
 
 Leftward travel uses the rightward clips mirrored and offset half a cycle,
 which the model's symmetry makes exact. The walk and run speeds are VRChat's
@@ -405,14 +439,19 @@ walk and a run).
 
 ### Base controller
 
-Parameters: `VelocityX`, `VelocityY`, `VelocityZ`, `Upright`, `Grounded`,
-`Seated`, `AFK` (VRChat built-ins), `VRMode` declared as a float so it can
-drive a blend tree, and `Wirenook/Locomotion/Cadence`, which the controller
-computes.
+Parameters: `VelocityX`, `VelocityY`, `VelocityZ`, `AngularY`, `Upright`,
+`Grounded`, `Seated`, `AFK` (VRChat built-ins), `VRMode` and `TrackingType`
+declared as floats so they can drive blend trees, and `Cadence`, `Turning` and
+the clock's three under `Wirenook/Locomotion/`, which the controller computes.
 
 - **Locomotion** has the states and thresholds of VRChat's default controller.
   Standing and Crouching are 2D freeform directional blend trees on
   `VelocityX` / `VelocityZ` with each clip at the velocity it was baked for.
+  Standing is three of them on a 1D tree over `Turning`: turning left at
+  -90°/s, going straight at 0, turning right at 90°/s. The turning ones are the
+  straight one with the gaits ahead (and the idle, on the desktop) swapped for
+  their turning copies. With hips or feet tracked (`TrackingType` above 3) it
+  is the straight one alone; see [Limits](#limits) for why.
   Prone is VRChat's tree of `proxy_*` clips. In a headset (`VRMode` 1)
   Crouching is the crouch held still and Prone is lying still: down low
   there the wearer is sitting or kneeling on a real floor, a thumbstick
@@ -439,6 +478,11 @@ computes.
   fastest baked speeds (6 m/s ahead, 4 m/s back and sideways), rising in
   proportion beyond them, up to 4×. Blend trees do not extrapolate; this is
   what keeps the feet on the ground in worlds that raise the speed limits.
+- **Clock** and **Turning** move `Turning` toward `AngularY` over
+  `InertiaTime`, as the Additive controller's Inertia does (below), in this
+  controller's own copy: a parameter a controller works out for itself is its
+  alone. A snap turn is one frame of a large `AngularY`, which this turns into
+  a small, short turn of the feet.
 
 The airborne states carry the `VRCAnimatorTrackingControl` settings of
 VRChat's default (hips and feet animated during a fall, the hands too
@@ -462,7 +506,7 @@ standing still on the ladder.
 ### Additive controller
 
 Parameters: `VelocityX`, `VelocityZ`, `AngularY`, `VRMode`, `TrackingType`
-(built-ins) and nine computed ones under `Wirenook/Locomotion/`. The computed
+(built-ins) and eleven computed ones under `Wirenook/Locomotion/`. The computed
 parameters are not in any expression parameter list: they are not synced, and
 every client derives them from the built-ins it already has.
 
@@ -477,6 +521,15 @@ every client derives them from the built-ins it already has.
   catches up, which after a stop reads as rocking back and settling.
 - **Bank** (additive) blends the banking poses on `SmoothTurn` and `SmoothZ`,
   in proportion to turn rate times forward speed.
+- **Follow head**, **Follow chest** and **Follow hips** (additive) are the
+  follow-through. Each blends its part's pose on its own copy of the turn
+  rate, smoothed over its own time: `FollowHead` over `HeadFollowTime`,
+  `SmoothTurn` over `InertiaTime`, `FollowHips` over `HipsFollowTime`. The
+  head and chest turn into the turn and the hips trail it, each in proportion
+  to its copy, so a turn that starts starts at the head and one that stops
+  ends at the hips, still coming round after the rest has stopped. Each pose
+  turns its part in root space and nothing else (`Posture.Turned`), so the
+  three add up: turning the chest leaves the head looking where it was.
 
 The lean is in the Additive playable layer because that is where VRChat mixes
 additive humanoid motion over Base. Each lean clip names the neutral pose as
@@ -502,15 +555,19 @@ and feet do too; animated upper-body motion fights that.
   half the chest's turn against the hips. (Until 2026-12-11 the hips had half
   their motion and the chest none, to keep the body exactly under the head
   and hands. Legs walked under a body that did not, and it read as stiff.)
-- Lean and Bank have one state per audience. Desktop (`VRMode` 0) gets the full
-  lean. Head and hands tracked (`VRMode` 1, `TrackingType` 3) gets 60% of it.
-  Hips or feet tracked (`TrackingType` above 3) gets none.
+- Lean, Bank and the follow-through have one state per audience. Desktop
+  (`VRMode` 0) gets the full lean. Head and hands tracked (`VRMode` 1,
+  `TrackingType` 3) gets 60% of it, and no turn of the head, which is the
+  wearer's own. Hips or feet tracked (`TrackingType` above 3) gets none.
+- The feet turn with the body on the desktop and with head and hands tracked,
+  and not with hips or feet tracked, where `AngularY` is not to be trusted
+  (see [Limits](#limits)).
 
 All states have Write Defaults on.
 
 ## Verification
 
-`scripts/test.sh` runs 56 engine-free tests of the model: periodicity and
+`scripts/test.sh` runs 71 engine-free tests of the model: periodicity and
 continuity, planted feet moving at exactly minus the root velocity, no sole
 point below the ground, left and right half a cycle apart and mirrored, stride
 over duration equal to the requested speed, double support when walking and
@@ -521,7 +578,14 @@ walk, and to being lower, leveller and shorter-stepped; the air shapes to
 lifted feet within reach and to growing wider from a hop to a long drop; the
 landings to sinking once, early, and standing up again. Every named style is
 run through all of it, tracked variant included, and checked against the
-ranges the profile documents.
+ranges the profile documents. Turning is held to its own (`TurningTests`): a
+planted foot stays on one spot of the ground while the root moves and turns,
+to the second order of the step; the inside step is shorter and the outside
+one longer, in the ratio of their radii; feet land turned into the arc by
+half a stance's turn and leave turned out of it; turning left is turning right
+mirrored; a turn on the spot takes small, quick steps under the body; every
+style turns at the baked speeds with its feet above the ground and within
+reach; and with no turn the cycle is the straight one.
 
 `LocomotionBuild.Verify()` checks the bake in the editor, without play mode:
 
@@ -530,8 +594,9 @@ ranges the profile documents.
   phases between its keys. On the shipped bake the worst ankle is 7.3 mm from
   where the model put it (limit 20 mm), the lowest heel or ball is 2.8 mm below
   the ground (limit 10 mm) and a flat foot creeps at most 5.1 mm over a stance
-  (limit 10 mm). The air clips are held to the ankles alone. This is also what
-  confirms the curve names and clip settings.
+  (limit 10 mm); a turning clip's flat foot is put back on the ground through
+  the turn as well as the travel. The air clips are held to the ankles alone.
+  This is also what confirms the curve names and clip settings.
 - **Controllers.** The Base and Additive controllers are run in a playable
   graph stacked as VRChat stacks them, with the built-in parameters driven by
   hand. Checked: the blend tree reproduces the model at baked velocities,
@@ -545,7 +610,12 @@ ranges the profile documents.
   smoothing is frame-rate independent as above; stopping from 4 m/s rocks the
   pelvis back 80 mm on desktop, 28 mm with head and hands tracked, 0 with the
   body tracked, and returns to rest; banking is proportional to turn rate and
-  absent at a standstill.
+  absent at a standstill; turning right at 90°/s at 2 m/s, a planted foot
+  turns in root space at -87°/s, as fast as the body turns but the other way
+  (89°/s turning left, -87°/s on the spot, 0.1°/s going straight, 0.2°/s with
+  the body tracked); and after a turn starts the head is halfway to where it
+  settles (14° into the turn) in 0.10 s, the chest (5°) in 0.23 s and the hips
+  (7° behind) in 0.37 s.
 - **Install.** The prefab is put on a throwaway avatar and built with Modular
   Avatar; the avatar's Base and Additive layers must come out as the generated
   controllers and still pass the gait and lean checks.
@@ -557,8 +627,26 @@ ranges the profile documents.
   It does not cover VRChat's IK, tracking, network-synced velocity on remote
   avatars, or the client's substitution of `proxy_*` clips. In particular:
   - the unit and sign of `AngularY` are assumed to be degrees per second,
-    positive turning right; if not, `TurnBankRate` or the bank's direction
-    needs changing;
+    positive turning right. VRChat's documentation of the
+    [animator parameters](https://creators.vrchat.com/avatars/animator-parameters/)
+    calls it "Angular velocity on the Y axis", a float, and says no more; the
+    parameter is among those a
+    [feedback post](https://feedback.vrchat.com/avatar-30/p/documentation-undocumented-parameters)
+    asks VRChat to document. A report of it
+    [sticking in full-body tracking](https://feedback.vrchat.com/avatar-30/p/angulary-parameter-updates-intermittently-in-full-body)
+    gives values around 200, which reads as degrees per second and not
+    radians. Nothing found states the sign: if a turn to the right is
+    negative, set `LocomotionControllers.AngularYRight` to -1, which every
+    use of it goes through. Turning at 90°/s on a thumbstick and watching
+    which way the feet go settles both;
+  - with hips or feet tracked, `AngularY` is only updated while a
+    thumbstick moves the wearer, and holds whatever it read last in between,
+    or reads 0 standing
+    ([one report](https://feedback.vrchat.com/bug-reports/p/angulary-only-updates-during-locomotion-with-fbt-enabled),
+    [another](https://feedback.vrchat.com/avatar-30/p/angulary-parameter-updates-intermittently-in-full-body)).
+    So the feet do not turn for those wearers. The bank and follow-through
+    were already off for them, as their own bodies do it. With head and hands
+    tracked it is reported to update all the time;
   - how the reduced VR clip set and the 35% lean feel against real head and
     hand tracking is a judgement nobody has made yet;
   - behaviour with Force Locomotion Animations in full-body tracking is
@@ -582,7 +670,11 @@ ranges the profile documents.
   until it is falling faster than 2 m/s. Lying prone at a desk is still
   VRChat's crawl.
 - Changing style with the Walk style menu switches at once, with no fade, and
-  the lean and bank are the first style's whichever is chosen.
+  the lean, bank and follow-through are the first style's whichever is chosen.
+- A turn faster than 90°/s turns the feet no further than one at 90°/s, so
+  past it they slide round a little; a desktop mouse turns much faster and
+  far less evenly than a thumbstick. A turn while strafing or backing up
+  plays the straight gait.
 - Beyond the fastest baked speeds the cadence correction is exact straight
   ahead, back and sideways and overestimates by up to a third on fast
   diagonals.

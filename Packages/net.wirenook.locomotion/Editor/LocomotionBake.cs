@@ -26,7 +26,19 @@ namespace Wirenook.Locomotion.Editor
         public BakedClip BankLeft;
         public BakedClip BankRight;
 
-        public IEnumerable<BakedClip> All => new[] { Neutral, Forward, Back, Left, Right, BankLeft, BankRight };
+        /// <summary>
+        /// The follow-through into a turn to the right, one part of the body
+        /// at a time (<see cref="Posture.Turned"/>): the head turned into it,
+        /// the chest turned into it, the hips trailing it. Each at what it
+        /// comes to at <see cref="GaitProfile.TurnBankRate"/>; to the left
+        /// they play mirrored. Null where the set has none.
+        /// </summary>
+        public BakedClip FollowHead;
+        public BakedClip FollowChest;
+        public BakedClip FollowHips;
+
+        public IEnumerable<BakedClip> All => new[] { Neutral, Forward, Back, Left, Right, BankLeft, BankRight, FollowHead, FollowChest, FollowHips }
+            .Where(clip => clip != null);
     }
 
     /// <summary>What a body plays while it flies: hanging in place, travelling, and changing height.</summary>
@@ -49,6 +61,17 @@ namespace Wirenook.Locomotion.Editor
         public BakedClip CrouchIdle;
         public readonly List<MovingClip> Crouching = new List<MovingClip>();
 
+        /// <summary>
+        /// Gaits that turn right at <see cref="LocomotionBake.TurnRate"/> as
+        /// they go, at some of the velocities straight ahead that
+        /// <see cref="Moving"/> has; to the left they play mirrored. Empty
+        /// for a set that does not turn its feet.
+        /// </summary>
+        public readonly List<MovingClip> Turning = new List<MovingClip>();
+
+        /// <summary>Turning right on the spot at the same rate, in small steps. Null where standing still stays still.</summary>
+        public BakedClip TurningIdle;
+
         /// <summary>Off the ground: going up, coming down, and a long drop. Loops.</summary>
         public BakedClip Rising;
         public BakedClip Falling;
@@ -70,7 +93,9 @@ namespace Wirenook.Locomotion.Editor
         public IEnumerable<BakedClip> OnTheGround =>
             new[] { Idle }.Concat(Moving.Select(moving => moving.Clip))
                 .Concat(new[] { CrouchIdle }).Concat(Crouching.Select(moving => moving.Clip))
-                .Concat(new[] { SoftLanding, HardLanding });
+                .Concat(new[] { SoftLanding, HardLanding })
+                .Concat(Turning.Select(moving => moving.Clip))
+                .Concat(TurningIdle != null ? new[] { TurningIdle } : Enumerable.Empty<BakedClip>());
 
         public IEnumerable<BakedClip> InTheAir =>
             new[] { Rising, Falling, Plunging }.Concat(Flight != null ? Flight.All : Enumerable.Empty<BakedClip>());
@@ -153,6 +178,31 @@ namespace Wirenook.Locomotion.Editor
             ("fly backward right", 2f, -2f),
         };
 
+        /// <summary>
+        /// The turn rate the turning gaits are baked at, in degrees per
+        /// second, and the forward velocities they are baked at. Turning is
+        /// a blend between going straight and turning at this rate; past it
+        /// the feet turn no further. Thumbstick turning in VRChat is about
+        /// this fast; a mouse is faster, and far less even.
+        ///
+        /// Only going ahead turns its feet: the backward and sideways
+        /// samples are used as they are, which makes a turn while
+        /// strafing look like a strafe. The samples ahead are the ones a
+        /// turn is taken at, and leaving the rest out keeps the bake to
+        /// eleven more clips a style (the turn on the spot is for a
+        /// desktop only; see <see cref="ClipSet.TurningIdle"/>).
+        /// </summary>
+        public const float TurnRate = 90f;
+
+        public static readonly (string name, float forward)[] TurnSamples =
+        {
+            ("stroll turning", 0.7f),
+            ("walk turning", 2f),
+            ("jog turning", 3f),
+            ("run turning", 4f),
+            ("sprint turning", 6f),
+        };
+
         public static readonly (string name, float right, float forward)[] CrouchSamples =
         {
             ("crouch creep forward", 0f, 0.6f),
@@ -227,13 +277,17 @@ namespace Wirenook.Locomotion.Editor
                 Name = name,
                 Body = body,
                 Profile = style,
-                Desktop = BakeSet(prefix, style, 1f, rig, body),
-                Tracked = BakeSet(prefix + "tracked ", style.ForTrackedUpperBody(), TrackedLeanShare, rig, body),
+                Desktop = BakeSet(prefix, style, 1f, rig, body, turnOnTheSpot: true),
+                Tracked = BakeSet(prefix + "tracked ", style.ForTrackedUpperBody(), TrackedLeanShare, rig, body, turnOnTheSpot: false),
             };
         }
 
+        // A wearer in a headset who turns round where they stand is turned by
+        // their own body, and VRChat steps the avatar's feet round for them;
+        // a clip that stepped as well would fight it. A desktop avatar turned
+        // on the spot by a mouse has nothing else to move its feet.
         private static ClipSet BakeSet(string prefix, GaitProfile style, float leanShare, HumanoidRig rig,
-            BodyProportions body)
+            BodyProportions body, bool turnOnTheSpot)
         {
             BakedClip Loop(string name, IPoseCycle cycle) => HumanoidClipBaker.Bake(prefix + name, cycle, rig, body);
             BakedClip Once(string name, IPoseCycle cycle) => HumanoidClipBaker.BakeOnce(prefix + name, cycle, rig, body);
@@ -255,6 +309,14 @@ namespace Wirenook.Locomotion.Editor
                 set.Moving.Add(new MovingClip { Clip = Loop(name, cycle), Velocity = new Vector2(right, forward) });
             }
 
+            foreach (var (name, forward) in TurnSamples)
+            {
+                var cycle = new GaitCycle(style, body, GaitRequest.FromVelocity(0f, forward, TurnRate));
+                set.Turning.Add(new MovingClip { Clip = Loop(name, cycle), Velocity = new Vector2(0f, forward) });
+            }
+
+            if (turnOnTheSpot) set.TurningIdle = Loop("turning on the spot", new GaitCycle(style, body, GaitRequest.FromVelocity(0f, 0f, TurnRate)));
+
             foreach (var (name, right, forward) in CrouchSamples)
             {
                 var cycle = new GaitCycle(style, body, GaitRequest.FromVelocity(right, forward), crouched: true);
@@ -270,6 +332,12 @@ namespace Wirenook.Locomotion.Editor
                 return HumanoidClipBaker.BakePose(prefix + name, Posture.Stand(style, body, forward, right), rig, body);
             }
 
+            BakedClip Turned(string name, float head, float chest, float hips)
+            {
+                return HumanoidClipBaker.BakePose(prefix + name,
+                    Posture.Turned(style, body, head * Rot.Deg, chest * Rot.Deg, hips * Rot.Deg), rig, body);
+            }
+
             set.Lean = new LeanClips
             {
                 Neutral = Pose("lean neutral", 0f, 0f),
@@ -279,6 +347,9 @@ namespace Wirenook.Locomotion.Editor
                 Right = Pose("lean right", 0f, lean),
                 BankLeft = Pose("bank left", 0f, -bank),
                 BankRight = Pose("bank right", 0f, bank),
+                FollowHead = Turned("follow head", style.TurnLookAhead, 0f, 0f),
+                FollowChest = Turned("follow chest", 0f, style.TurnChestLead * leanShare, 0f),
+                FollowHips = Turned("follow hips", 0f, 0f, -style.TurnHipsLag * leanShare),
             };
             return set;
         }

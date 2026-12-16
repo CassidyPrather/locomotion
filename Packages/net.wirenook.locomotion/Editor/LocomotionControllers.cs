@@ -76,6 +76,18 @@ namespace Wirenook.Locomotion.Editor
         public const string SmoothTurn = Prefix + "SmoothTurn";
         public const string PushX = Prefix + "PushX";
         public const string PushZ = Prefix + "PushZ";
+        public const string Turning = Prefix + "Turning";
+        public const string FollowHead = Prefix + "FollowHead";
+        public const string FollowHips = Prefix + "FollowHips";
+
+        /// <summary>
+        /// The sign of AngularY for a turn to the right: +1 if VRChat
+        /// reports a turn to the right (clockwise from above) as positive,
+        /// as Unity's own yaw is, and -1 if it reports it as negative.
+        /// VRChat documents neither the sign nor the unit; the README says
+        /// what is known. Every use of AngularY here goes through this.
+        /// </summary>
+        public const float AngularYRight = 1f;
 
         /// <summary>
         /// Which style plays, when a controller holds several: 0 for the
@@ -128,6 +140,9 @@ namespace Wirenook.Locomotion.Editor
             if (bakes.Count > 1) builder.Float(Style);
             bool flies = bakes.All(bake => bake.Desktop.Flight != null && bake.Tracked.Flight != null);
             if (flies) builder.Bool(Flight);
+            bool turns = bakes.All(bake => bake.Desktop.Turning.Count > 0 && bake.Tracked.Turning.Count > 0);
+            // TrackingType is an integer in VRChat; as a float it can choose between blend tree children.
+            if (turns) builder.Float(AngularY).Float(TrackingType).Float(One, 1f).Float(Clock).Float(LastClock).Float(FrameTime).Float(Turning);
             var trees = new Trees(builder);
 
             // One motion for a state: per style, the desktop clips or the
@@ -162,7 +177,8 @@ namespace Wirenook.Locomotion.Editor
             var motions = new LocomotionMotions
             {
                 Standing = Choose("Standing", (set, label) =>
-                    OffTheLadder(label, GaitTree(builder, trees, set.Idle, set.Moving, label, bakes[0].Blend), set.Idle)),
+                    OffTheLadder(label, turns ? TurningGaitTree(builder, trees, set, label, bakes[0].Blend)
+                        : GaitTree(builder, trees, set.Idle, set.Moving, label, bakes[0].Blend), set.Idle)),
                 // Down low in a headset the wearer is sitting or kneeling on a real floor, and a
                 // thumbstick there shifts them a little: they slide as they are. Legs that walked
                 // or crawled under them had nothing to do with what theirs were doing. At a desk
@@ -186,6 +202,17 @@ namespace Wirenook.Locomotion.Editor
             // Every style is baked at the same velocities, so one cadence serves them all.
             // Without the layer the parameter stays at the 1 it is declared with.
             if (bakes[0].ScaleCadence) builder.Layer("Cadence").State("Cadence", CadenceTree(builder, trees, bakes[0].Desktop));
+            if (turns)
+            {
+                // The feet follow the turn as the body does, a little behind it: a turn rate
+                // smoothed as the Additive controller smooths it, in this controller's own
+                // copy, since parameters a controller works out are its alone.
+                AddClock(builder);
+                builder.Layer("Turning").State("Turning", trees.Sum("Turning", One,
+                    FrameTimer(builder, trees).Append(Smooth(builder, trees, "turn", AngularY, Turning, TurnRange,
+                        bakes[0].Profile.InertiaTime)).ToArray()));
+            }
+
             builder.Save();
             return builder.Controller;
         }
@@ -272,14 +299,11 @@ namespace Wirenook.Locomotion.Editor
             var builder = ControllerBuilder.Rebuild(path);
             builder.Float(VelocityX).Float(VelocityZ).Float(AngularY).Int(VRMode).Int(TrackingType)
                 .Float(One, 1f).Float(Clock).Float(LastClock).Float(FrameTime)
-                .Float(SmoothX).Float(SmoothZ).Float(SmoothTurn).Float(PushX).Float(PushZ);
+                .Float(SmoothX).Float(SmoothZ).Float(SmoothTurn).Float(PushX).Float(PushZ)
+                .Float(FollowHead).Float(FollowHips);
             var trees = new Trees(builder);
 
-            // A clip alone in a state plays in real time, which a clip inside
-            // a direct blend tree does not: such a tree runs its children
-            // slower by the sum of their weights.
-            builder.Layer("Clock").State("Clock", builder.Clip("clock", clip => clip
-                .Parameter(Clock, AnimationCurve.Linear(0f, 0f, ClockPeriod, ClockPeriod)).Loop()));
+            AddClock(builder);
             builder.Layer("Inertia").State("Inertia", InertiaTree(builder, trees, bake.Profile));
 
             var desktop = LeanClips(builder, bake.Desktop.Lean);
@@ -316,6 +340,24 @@ namespace Wirenook.Locomotion.Editor
                 desktop["neutral"]);
             BuildAudienceLayer(builder, "Bank", Bank("Bank (desktop)", desktop), Bank("Bank (tracked)", tracked),
                 desktop["neutral"]);
+
+            // The follow-through: the head turns into a turn first, the chest after it, and
+            // the hips come round last, trailing. Each part has its own copy of the turn rate,
+            // smoothed over its own time, and turns in proportion to it; a turn that starts
+            // starts at the head, and one that stops ends at the hips.
+            BlendTree Follow(string name, string parameter, Dictionary<string, AnimationClip> clips, string part) =>
+                builder.Tree(name, parameter,
+                    (-profile.TurnBankRate, AngularYRight > 0f ? clips[part + " left"] : clips[part + " right"]),
+                    (0f, clips["neutral"]),
+                    (profile.TurnBankRate, AngularYRight > 0f ? clips[part + " right"] : clips[part + " left"]));
+            foreach (var (part, parameter) in new[] { ("head", FollowHead), ("chest", SmoothTurn), ("hips", FollowHips) })
+            {
+                string layer = "Follow " + part;
+                BuildAudienceLayer(builder, char.ToUpperInvariant(layer[0]) + layer.Substring(1),
+                    Follow(layer + " (desktop)", parameter, desktop, part), Follow(layer + " (tracked)", parameter, tracked, part),
+                    desktop["neutral"]);
+            }
+
             builder.Save();
             return builder.Controller;
         }
@@ -375,6 +417,47 @@ namespace Wirenook.Locomotion.Editor
             }
 
             return trees.Blend2D(name, blend, VelocityX, VelocityZ, children);
+        }
+
+        /// <summary>
+        /// The standing gait tree, turning: the gaits going straight, those
+        /// turning right with the forward gaits swapped for their turning
+        /// copies (and the idle for turning on the spot, where the set has
+        /// one), and the same mirrored to turn left, chosen between by the
+        /// smoothed turn rate. With hips or feet tracked VRChat's AngularY
+        /// is not to be trusted: it is only updated while a thumbstick moves
+        /// the wearer and holds whatever it last read in between, so those
+        /// wearers walk straight whichever way they are turned.
+        /// </summary>
+        private static Motion TurningGaitTree(ControllerBuilder builder, Trees trees, ClipSet set, string name, BlendTreeType blend)
+        {
+            var straight = GaitTree(builder, trees, set.Idle, set.Moving, name, blend);
+
+            // Going ahead at a speed with no turning copy, the turning tree has
+            // nothing at all: it is between the copies on either side.
+            var ahead = set.Moving.Where(moving => moving.Velocity.x == 0f && moving.Velocity.y > 0f);
+            var turningRight = set.Turning
+                .Concat(set.Moving.Except(ahead))
+                .ToList();
+            var right = new List<TreeChild> { new TreeChild(Store(builder, set.TurningIdle ?? set.Idle), 0f, 0f) };
+            foreach (var moving in turningRight)
+            {
+                var clip = Store(builder, moving.Clip);
+                right.Add(new TreeChild(clip, moving.Velocity.x, moving.Velocity.y));
+                if (moving.Velocity.x > 0f) right.Add(new TreeChild(clip, -moving.Velocity.x, moving.Velocity.y, mirrored: true));
+            }
+
+            // Turning left is turning right in a mirror, which plays half a cycle later.
+            var left = right.Select(child => new TreeChild(child.Motion, -child.Position.x, child.Position.y, child.TimeScale,
+                !child.Mirrored)).ToList();
+
+            var toTheRight = trees.Blend2D(name + " turning right", blend, VelocityX, VelocityZ, right);
+            var toTheLeft = trees.Blend2D(name + " turning left", blend, VelocityX, VelocityZ, left);
+            var turning = builder.Tree(name + " turning", Turning,
+                (-LocomotionBake.TurnRate, AngularYRight > 0f ? toTheLeft : toTheRight),
+                (0f, straight),
+                (LocomotionBake.TurnRate, AngularYRight > 0f ? toTheRight : toTheLeft));
+            return trees.Between(name + ", or with a body tracked", TrackingType, HeadAndHands, turning, HeadAndHands + 1, straight);
         }
 
         /// <summary>
@@ -625,33 +708,58 @@ namespace Wirenook.Locomotion.Editor
         /// </summary>
         private static BlendTree InertiaTree(ControllerBuilder builder, Trees trees, GaitProfile profile)
         {
-            AnimationClip Hold(string parameter, float value) => builder.Clip(
-                parameter.Substring(Prefix.Length) + " = " + value, clip => clip.Parameter(parameter, value));
-
-            // Copies one parameter into another, optionally negated: a 1D
-            // tree is the identity function when its two ends write their own thresholds.
-            BlendTree Copy(string name, string from, string to, float low, float high, float sign = 1f) =>
-                trees.Between(name, from, low, Hold(to, sign * low), high, Hold(to, sign * high));
-
-            BlendTree Smooth(string name, string raw, string smoothed, float range) => trees.Between(
-                "smooth " + name, FrameTime,
-                0f, Copy("keep " + name, smoothed, smoothed, -range, range),
-                profile.InertiaTime, Copy("follow " + name, raw, smoothed, -range, range));
-
             // Children of a direct tree at full weight add up, so two copies
             // into one parameter, one of them negated, make a difference.
-            return trees.Sum("Inertia", One,
-                Copy("remember clock", Clock, LastClock, 0f, ClockPeriod),
-                Copy("frame time: clock", Clock, FrameTime, 0f, ClockPeriod),
-                Copy("frame time: minus last clock", LastClock, FrameTime, 0f, ClockPeriod, -1f),
-                Smooth("sideways", VelocityX, SmoothX, VelocityRange),
-                Smooth("forward", VelocityZ, SmoothZ, VelocityRange),
-                Smooth("turn", AngularY, SmoothTurn, TurnRange),
-                Copy("push sideways: velocity", VelocityX, PushX, -VelocityRange, VelocityRange),
-                Copy("push sideways: minus smoothed", SmoothX, PushX, -VelocityRange, VelocityRange, -1f),
-                Copy("push forward: velocity", VelocityZ, PushZ, -VelocityRange, VelocityRange),
-                Copy("push forward: minus smoothed", SmoothZ, PushZ, -VelocityRange, VelocityRange, -1f));
+            return trees.Sum("Inertia", One, FrameTimer(builder, trees).Concat(new Motion[]
+            {
+                Smooth(builder, trees, "sideways", VelocityX, SmoothX, VelocityRange, profile.InertiaTime),
+                Smooth(builder, trees, "forward", VelocityZ, SmoothZ, VelocityRange, profile.InertiaTime),
+                Smooth(builder, trees, "turn", AngularY, SmoothTurn, TurnRange, profile.InertiaTime),
+                Smooth(builder, trees, "turn of the head", AngularY, FollowHead, TurnRange, profile.HeadFollowTime),
+                Smooth(builder, trees, "turn of the hips", AngularY, FollowHips, TurnRange, profile.HipsFollowTime),
+                Copy(builder, trees, "push sideways: velocity", VelocityX, PushX, -VelocityRange, VelocityRange),
+                Copy(builder, trees, "push sideways: minus smoothed", SmoothX, PushX, -VelocityRange, VelocityRange, -1f),
+                Copy(builder, trees, "push forward: velocity", VelocityZ, PushZ, -VelocityRange, VelocityRange),
+                Copy(builder, trees, "push forward: minus smoothed", SmoothZ, PushZ, -VelocityRange, VelocityRange, -1f),
+            }).ToArray());
         }
+
+        /// <summary>
+        /// The clock the frame time is measured with. A clip alone in a
+        /// state plays in real time, which a clip inside a direct blend tree
+        /// does not: such a tree runs its children slower by the sum of their weights.
+        /// </summary>
+        private static void AddClock(ControllerBuilder builder)
+        {
+            builder.Layer("Clock").State("Clock", builder.Clip("clock", clip => clip
+                .Parameter(Clock, AnimationCurve.Linear(0f, 0f, ClockPeriod, ClockPeriod)).Loop()));
+        }
+
+        /// <summary>The frame time, as the clock less the copy of it made a frame ago; children for a direct tree.</summary>
+        private static IEnumerable<Motion> FrameTimer(ControllerBuilder builder, Trees trees)
+        {
+            yield return Copy(builder, trees, "remember clock", Clock, LastClock, 0f, ClockPeriod);
+            yield return Copy(builder, trees, "frame time: clock", Clock, FrameTime, 0f, ClockPeriod);
+            yield return Copy(builder, trees, "frame time: minus last clock", LastClock, FrameTime, 0f, ClockPeriod, -1f);
+        }
+
+        private static AnimationClip Hold(ControllerBuilder builder, string parameter, float value) => builder.Clip(
+            parameter.Substring(Prefix.Length) + " = " + value, clip => clip.Parameter(parameter, value));
+
+        /// <summary>
+        /// Copies one parameter into another, optionally negated: a 1D tree
+        /// is the identity function when its two ends write their own thresholds.
+        /// </summary>
+        private static BlendTree Copy(ControllerBuilder builder, Trees trees, string name, string from, string to,
+            float low, float high, float sign = 1f) =>
+            trees.Between(name, from, low, Hold(builder, to, sign * low), high, Hold(builder, to, sign * high));
+
+        /// <summary>A parameter that follows another with a time constant, in seconds (see <see cref="InertiaTree"/>).</summary>
+        private static BlendTree Smooth(ControllerBuilder builder, Trees trees, string name, string raw, string smoothed,
+            float range, float time) => trees.Between(
+            "smooth " + name, FrameTime,
+            0f, Copy(builder, trees, "keep " + name, smoothed, smoothed, -range, range),
+            time, Copy(builder, trees, "follow " + name, raw, smoothed, -range, range));
 
         private static Dictionary<string, AnimationClip> LeanClips(ControllerBuilder builder, LeanClips lean)
         {
@@ -668,7 +776,30 @@ namespace Wirenook.Locomotion.Editor
                 ["right"] = Store(builder, lean.Right, neutral),
                 ["bank left"] = Store(builder, lean.BankLeft, neutral),
                 ["bank right"] = Store(builder, lean.BankRight, neutral),
+                ["head right"] = Store(builder, lean.FollowHead, neutral),
+                ["head left"] = Mirrored(builder, lean.FollowHead, neutral),
+                ["chest right"] = Store(builder, lean.FollowChest, neutral),
+                ["chest left"] = Mirrored(builder, lean.FollowChest, neutral),
+                ["hips right"] = Store(builder, lean.FollowHips, neutral),
+                ["hips left"] = Mirrored(builder, lean.FollowHips, neutral),
             };
+        }
+
+        /// <summary>
+        /// A held pose turned the other way. A 1D tree cannot mirror a
+        /// child, so this is a clip of its own, set to play mirrored: the
+        /// pose a muscle at a time, which for a pose with both feet down and
+        /// the body turned about the vertical is the same pose turned the other way.
+        /// </summary>
+        private static AnimationClip Mirrored(ControllerBuilder builder, BakedClip baked, AnimationClip additiveReference)
+        {
+            return builder.Clip(baked.Name + " (mirrored)", clip =>
+            {
+                baked.WriteTo(clip.Clip, additiveReference);
+                var settings = AnimationUtility.GetAnimationClipSettings(clip.Clip);
+                settings.mirror = true;
+                AnimationUtility.SetAnimationClipSettings(clip.Clip, settings);
+            });
         }
 
         /// <summary>

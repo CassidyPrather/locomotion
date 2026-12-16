@@ -42,7 +42,8 @@ namespace Wirenook.Locomotion.Tests
                 ("RunElbowBend", 30f, 110f), ("CrouchDepth", 0.2f, 0.5f), ("CrouchLean", 0f, 45f), ("AirReach", 0f, 60f),
                 ("LandingGive", 0.05f, 0.2f), ("IdlePeriod", 4f, 16f), ("IdleSway", 0f, 0.4f), ("BreathDepth", 0f, 4f),
                 ("InertiaTime", 0.1f, 0.8f), ("AccelerationLean", 0f, 5f), ("MaxLean", 0f, 20f), ("TurnBank", 0f, 15f),
-                ("TurnBankRate", 60f, 360f), ("TurnBankSpeed", 1f, 8f),
+                ("TurnBankRate", 60f, 360f), ("TurnBankSpeed", 1f, 8f), ("TurnLookAhead", 0f, 30f), ("TurnChestLead", 0f, 15f),
+                ("TurnHipsLag", 0f, 15f), ("HeadFollowTime", 0.05f, 0.3f), ("HipsFollowTime", 0.3f, 1f),
             };
             Assert.AreEqual(typeof(GaitProfile).GetFields().Length, ranges.Length, "every field of the profile has a range here");
             foreach (var style in GaitStyles.All)

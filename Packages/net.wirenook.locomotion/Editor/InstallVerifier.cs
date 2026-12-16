@@ -51,10 +51,10 @@ namespace Wirenook.Locomotion.Editor
 
                 Check("the build replaces the default Base layer",
                     descriptor.customizeAnimationLayers && !baseLayer.isDefault && baseController != null &&
-                    LayerNames(baseController) == "Locomotion, Cadence",
+                    LayerNames(baseController) == "Locomotion, Cadence, Clock, Turning",
                     baseController != null ? "layers: " + LayerNames(baseController) : "no controller");
                 Check("the build replaces the default Additive layer",
-                    !additiveLayer.isDefault && additive != null && LayerNames(additive) == "Clock, Inertia, Lean, Bank",
+                    !additiveLayer.isDefault && additive != null && LayerNames(additive) == "Clock, Inertia, Lean, Bank, Follow head, Follow chest, Follow hips",
                     additive != null ? "layers: " + LayerNames(additive) : "no controller");
                 Check("the prefab's build-time components are gone from the result",
                     avatar.GetComponentsInChildren<nadena.dev.modular_avatar.core.ModularAvatarMergeAnimator>(true).Length == 0,

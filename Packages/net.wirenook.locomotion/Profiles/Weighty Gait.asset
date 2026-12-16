@@ -58,3 +58,8 @@ MonoBehaviour:
     TurnBank: 6
     TurnBankRate: 180
     TurnBankSpeed: 4
+    TurnLookAhead: 14
+    TurnChestLead: 5
+    TurnHipsLag: 7
+    HeadFollowTime: 0.12
+    HipsFollowTime: 0.5

@@ -90,7 +90,7 @@ namespace Wirenook.Locomotion.Editor
                         if (onTheGround) lowestSole = Mathf.Min(lowestSole, rig.LowestSoleHeight(side));
 
                         // A flat foot is fixed to the ground: adding back the
-                        // distance the root has travelled must give the same
+                        // way the root has travelled must give the same
                         // point for as long as the foot stays down.
                         if (foot.Contact != FootContact.Flat)
                         {
@@ -98,7 +98,10 @@ namespace Wirenook.Locomotion.Editor
                             continue;
                         }
 
-                        var onGround = ankle + velocity * time;
+                        // A turning gait turns the root as well, and the ground with it.
+                        var onGround = baked.Cycle is GaitCycle gait
+                            ? gait.OnTheGround(ankle.ToNumerics(), time).ToUnity()
+                            : ankle + velocity * time;
                         if (planted.TryGetValue(side, out var first))
                         {
                             slip = Mathf.Max(slip, (onGround - first).magnitude);
